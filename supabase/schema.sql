@@ -171,3 +171,9 @@ do $$ declare t text; begin
     execute format('revoke all on public.%I from anon', t);
     execute format('grant select, insert, update, delete on public.%I to authenticated', t);
   end loop; end $$;
+
+-- 006: datum på uppgifter (visas i schemat) + källa för automatiska uppgifter från Ekonomi (t.ex. 'ek:m:pay:2026-12')
+alter table public.todos add column if not exists due_date date;
+alter table public.todos add column if not exists source text;
+create index if not exists todos_due_date_idx on public.todos(due_date) where due_date is not null;
+create unique index if not exists todos_source_key on public.todos(source) where source is not null;

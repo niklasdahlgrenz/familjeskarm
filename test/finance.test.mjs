@@ -5,6 +5,7 @@ import { fnum, baseClassify, applyRulesToTx, parseCsvUpload, simForecastPath } f
 import { hasPin, setPin, verifyPin, clearPin } from '../src/finance/pin.js';
 import { createFinanceStore } from '../src/finance/store.js';
 import { emptySnapshot } from '../src/finance/defaults.js';
+import { EK_PHASES, monthlyPlan, oneoffPlan, parseEkSource, phaseDone } from '../src/finance/schedule.js';
 
 const mem = new Map();
 Object.defineProperty(globalThis, 'localStorage', {
@@ -135,6 +136,35 @@ await test('lokalt ekonomilager hanterar CSV-dubbletter, regler och JSON-backup'
   const fs2 = createFinanceStore({ kind: 'local' });
   await fs2.importBackupJson(backup);
   assert.equal(fs2.getState().txs.length, 2);
+});
+
+await test('månadsrutinen blir daterade uppgifter från idag, utan dubbletter', () => {
+  const plan = monthlyPlan('2026-12-20', new Set());
+  assert.deepEqual(plan.map(x => x.due_date), ['2026-12-25', '2027-01-01', '2027-01-15', '2027-01-25']);
+  assert.ok(plan.every(x => x.person === 'niklas' && x.done === false && /^💰 Ekonomi:/.test(x.title)));
+  assert.ok(plan.every(x => !/\d{3} ?\d{3}|kr/.test(x.title)), 'inga belopp i rubriker på familjeskärmen');
+  const again = monthlyPlan('2026-12-20', new Set(plan.map(x => x.source)));
+  assert.equal(again.length, 0);
+});
+
+await test('engångsuppgifter med datum blir uppgifter, avbockade hoppas över', () => {
+  const tasks = [
+    { id: 'o1', due_date: '2026-12-21', todo_title: 'Kolla abonnemang' },
+    { id: 'o2', due_date: '2026-12-22', todo_title: 'Förnya kö' },
+    { id: 'o3', due: 'Löpande' },
+  ];
+  const rows = oneoffPlan(tasks, { o1: true }, new Set());
+  assert.deepEqual(rows.map(r => r.source), ['ek:o:o2']);
+  assert.equal(rows[0].title, '💰 Ekonomi: Förnya kö');
+});
+
+await test('källkoder tolkas och fasstatus följer checklistan', () => {
+  assert.deepEqual(parseEkSource('ek:m:pay:2026-12'), { kind: 'm', key: 'pay', month: '2026-12' });
+  assert.deepEqual(parseEkSource('ek:o:o6'), { kind: 'o', id: 'o6' });
+  assert.equal(parseEkSource('nagot-annat'), null);
+  assert.equal(phaseDone({ t1: true, t2: true, t3: true }, 'pay'), false);
+  assert.equal(phaseDone({ t1: true, t2: true, t3: true, t4: true }, 'pay'), true);
+  assert.equal(EK_PHASES.length, 3);
 });
 
 console.log(`PASS: ${n} tester`);

@@ -788,3 +788,29 @@ html[data-theme="dark"] .rr-pill.on .i { color: #eef7f1; }
   #app[data-view="vaxter"] .m-act { width: 100%; justify-content: flex-start; }
   #app[data-view="vaxter"] #rr-top { margin-right: auto; }
 }
+
+
+/* ===== Uppgifter med datum i schemat (Kalender + Hem) ===== */
+.tdrow{display:flex;flex-direction:column;gap:5px;margin-bottom:4px}
+.wtd{position:relative;display:flex;align-items:center;gap:8px;min-height:40px;padding:5px 8px 5px 6px;border-radius:12px;border:1.5px dashed color-mix(in srgb,var(--c) 55%,var(--line2));background:color-mix(in srgb,var(--c) 7%,var(--solid));cursor:pointer;transition:opacity .25s,background .2s}
+.wtd .cb{position:absolute;opacity:0;width:1px;height:1px}
+.wtd .cbx{width:24px;height:24px;border-width:2px;border-color:color-mix(in srgb,var(--c) 60%,var(--line2))}
+.wtd .cbx .i{width:14px;height:14px}
+.wtd-t{flex:1;min-width:0;font-size:14.5px;font-weight:650;line-height:1.25;overflow-wrap:break-word;hyphens:auto}
+.wtd-t em{font-style:normal;font-weight:700;color:var(--bad)}
+.wtd.done{opacity:.55}.wtd.done .wtd-t{text-decoration:line-through}
+.wtd.done .cbx{background:var(--ok);border-color:var(--ok);color:#fff}.wtd.done .cbx .i{transform:scale(1)}
+.wtd.pop .cbx{animation:pop .45s var(--ease)}
+.wtd.late{border-color:color-mix(in srgb,var(--bad) 55%,var(--line2))}
+.wtd-go{flex:none;width:34px;height:34px;display:grid;place-items:center;border-radius:10px;color:#2563eb;background:color-mix(in srgb,#2563eb 10%,transparent)}
+.wtd-go .i{width:17px;height:17px}
+html[data-theme="dark"] .wtd-go{color:#93c5fd;background:color-mix(in srgb,#60a5fa 16%,transparent)}
+.hem-due{margin:2px 0 8px}.hem-due .wtd{min-height:46px}.hem-due .wtd-t{font-size:16px}
+.row-item .due{display:inline-flex;align-items:center;gap:4px;margin-left:10px;padding:2px 8px;border-radius:999px;font-size:12.5px;font-weight:700;vertical-align:middle;background:var(--bg2);color:var(--fg2);white-space:nowrap}
+.row-item .due .i{width:13px;height:13px}
+.row-item .due.now{background:color-mix(in srgb,var(--acc) 14%,transparent);color:var(--acc)}
+.row-item .due.late{background:color-mix(in srgb,var(--bad) 14%,transparent);color:var(--bad)}
+.todo-date[hidden]{display:none}
+.wtd.compact{gap:6px;padding:5px 6px 5px 5px;align-items:flex-start}
+.wtd.compact .cbx{width:22px;height:22px;margin-top:1px}
+.wtd.compact .wtd-t{font-size:13.5px}

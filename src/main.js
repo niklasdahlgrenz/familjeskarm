@@ -9,6 +9,7 @@ import { weather, loadWeather, wxIcon, wxText, deg, num, weatherPlace } from './
 
 import { transit, loadTransit } from './transit.js';
 import { mountFinanceView } from './finance/view.js';
+import { EK_PHASES, monthlyPlan, oneoffPlan, phaseDone, isEkSource } from './finance/schedule.js';
 
 // Fasta färger per person (styrs av CSS-klasserna p-niklas/p-sambo/p-gemensamt)
 const P = { niklas: 'Hubby', sambo: 'Wifey', gemensamt: 'Gemensamt' };
@@ -57,6 +58,7 @@ async function refresh(tables) {
   refreshing = (async () => {
     const v = await Promise.all(want.map(t => store.list(t))); want.forEach((t, i) => S.data[t] = v[i] || []);
     S.loaded = true; if (all) lastRefresh = Date.now(); lastNightMinute = ''; render(false);
+    ensureEkTodos();
     const sig = (S.data.calendar_feeds || []).map(f => f.id + f.url + f.person + f.name).sort().join('|');
     if (sig !== feedSig) { feedSig = sig; loadFeeds(true); }
   })();
@@ -68,6 +70,37 @@ store.subscribe(t => {
   if (t) dirty.add(t); else dirtyAll = true;
   clearTimeout(refreshTimer); refreshTimer = setTimeout(() => { const ts = dirtyAll ? undefined : [...dirty]; dirtyAll = false; dirty.clear(); refresh(ts); }, 120);
 });
+
+// ---------- Ekonomi ↔ schema: månadsrutinen och engångsuppgifter blir daterade uppgifter (neutrala rubriker, inga belopp)
+let ekTodoBusy = false, ekTodoDay = '';
+const ekSources = () => new Set((S.data.todos || []).map(x => x.source).filter(Boolean));
+async function addEkTodos(rows) {
+  for (const row of rows) {
+    try { await store.add('todos', row); }
+    catch (err) { if (!/duplicate|23505|unique/i.test(err?.message || err?.code || '')) console.warn('ek todo', err); } // en annan enhet hann före
+  }
+}
+async function ensureEkTodos() {
+  const t = todayIso();
+  if (ekTodoBusy || ekTodoDay === t || !S.loaded) return;
+  ekTodoBusy = true;
+  try { await addEkTodos(monthlyPlan(t, ekSources())); ekTodoDay = t; ekApp?.preload(); } finally { ekTodoBusy = false; }
+}
+async function ensureEkOneoffTodos(st) {
+  const rows = oneoffPlan(st?.snap?.profile?.oneoff_tasks || [], st?.tasks?.oneoff || {}, ekSources());
+  if (rows.length) await addEkTodos(rows);
+}
+async function syncEkMonthly(month, checks) {
+  for (const ph of EK_PHASES) {
+    const td = (S.data.todos || []).find(x => x.source === `ek:m:${ph.key}:${month}`);
+    const done = phaseDone(checks, ph.key);
+    if (td && !!td.done !== done) { td.done = done; await store.update('todos', td.id, { done }); }
+  }
+}
+async function syncEkOneoff(id, done) {
+  const td = (S.data.todos || []).find(x => x.source === `ek:o:${id}`);
+  if (td && !!td.done !== !!done) { td.done = !!done; await store.update('todos', td.id, { done: !!done }); }
+}
 
 // ---------- prenumererade kalendrar (endast läsning)
 let feedMemo = {}, lastFeedLoad = 0, roIndex = new Map();
@@ -540,7 +573,7 @@ function shell() {
   $('#rr-top').onclick = () => go(S.view === 'vaxter' ? (S.lastMainView || 'hem') : 'vaxter');
   $('#ek-top').onclick = () => go(S.view === 'ekonomi' ? (S.lastMainView || 'hem') : 'ekonomi');
   ekActive = false;
-  ekApp = mountFinanceView($('#ek-host'), store, { toast, icon, esc });
+  ekApp = mountFinanceView($('#ek-host'), store, { toast, icon, esc, onMonthly: syncEkMonthly, onOneoff: syncEkOneoff, onLoaded: ensureEkOneoffTodos });
   $('#fab').onclick = addMenu; $('#night').onclick = wake;
   // Omritningar hoppas över medan en dialog är öppen – ta igen dem när den stängs.
   // close-händelsen kommer asynkront: har en ny dialog redan öppnats (t.ex. Lägg till → Händelse) ska dess bindningar inte städas bort.
@@ -698,7 +731,7 @@ function render(animate = true) {
 function updateDayOverflow() {
   document.querySelectorAll('.dlist[data-day]').forEach(list => {
     const btn = list.closest('.day').querySelector('.day-overflow'); if (!btn) return;
-    const update = () => { const bottom = list.getBoundingClientRect().bottom; const count = [...list.querySelectorAll('.wev,.wad')].filter(x => x.getBoundingClientRect().bottom > bottom + 3).length; btn.hidden = !count; btn.textContent = `+${count} längre ner ↓`; };
+    const update = () => { const bottom = list.getBoundingClientRect().bottom; const count = [...list.querySelectorAll('.wev,.wad,.wtd')].filter(x => x.getBoundingClientRect().bottom > bottom + 3).length; btn.hidden = !count; btn.textContent = `+${count} längre ner ↓`; };
     list.onscroll = update; btn.onclick = () => list.scrollBy({top: Math.max(100,list.clientHeight * .75),behavior:reduceMotion?'instant':'smooth'}); update();
   });
 }
@@ -756,7 +789,8 @@ function transitCard() {
 }
 function hem() {
   const t = todayIso(), tm = addDays(t, 1); const ev = eventsOn(t), evT = eventsOn(tm);
-  const todos = (S.data.todos || []).filter(x => !x.done); const doneN = (S.data.todos || []).length - todos.length;
+  const todos = (S.data.todos || []).filter(x => !x.done).sort(todoSort); const doneN = (S.data.todos || []).length - todos.length;
+  const dueNow = (S.data.todos || []).filter(x => x.due_date && (x.due_date === t || (x.due_date < t && !x.done))).sort((a, b) => a.done - b.done || a.due_date.localeCompare(b.due_date));
   const now = nowHM(); const d = new Date();
   const allDay = ev.filter(e => !e.start), timed = ev.filter(e => e.start);
   const next = timed.find(e => endKey(e) > now);
@@ -776,7 +810,8 @@ function hem() {
     <section class="card today"><header><div><h2>Idag</h2><div class="hsub">${summaryLine(ev, todos, true)}</div></div><button class="pill" data-act="newEvent" data-date="${t}">${icon('plus')}Händelse</button></header>
       ${nx ? `<div class="nextup m-only">${nx}</div>` : ''}
       ${allDay.length ? `<div class="allday">${allDay.map(e => `<span class="adchip p-${e.person}" ${evAttrs(e)}>${srcIcon(e)}${esc(e.title)}</span>`).join('')}</div>` : ''}
-      <div class="timeline" data-keep-scroll>${timed.length ? tl : allDay.length ? '' : empty('sparkle', 'En lugn dag ☁️', 'Inget inplanerat – njut av andrummet.')}</div>
+      ${dueNow.length ? `<div class="tdrow hem-due" aria-label="Uppgifter idag">${dueNow.map(x => dayTodo(x, x.due_date < t)).join('')}</div>` : ''}
+      <div class="timeline" data-keep-scroll>${timed.length ? tl : allDay.length || dueNow.length ? '' : empty('sparkle', 'En lugn dag ☁️', 'Inget inplanerat – njut av andrummet.')}</div>
       <div class="tomorrow"><h3>Imorgon · ${dayName(tm).toLowerCase()}</h3>${evT.length ? `<div class="tm-list">${evT.slice(0, 3).map(e => `<span class="tm p-${e.person}" ${evAttrs(e)}><i></i><b>${e.start && e.span !== 'last' ? e.start : e.span === 'last' ? '→' + e.end : 'Heldag'}</b><span class="tm-t">${esc(e.title)}</span></span>`).join('')}${evT.length > 3 ? `<button class="tm more" data-view-go="kalender">+${evT.length - 3} till</button>` : ''}</div>` : '<span class="muted">Inget planerat än</span>'}</div>
     </section>
     ${wxFc(wd)}
@@ -791,7 +826,13 @@ function summaryLine(ev, todos, short = false) {
   if (!short && todos.length) parts.push(`${todos.length} att göra`);
   return parts.join(' · ');
 }
-const todoRow = x => `<label class="row-item ${x.done ? 'done' : ''}"><input type="checkbox" class="cb" data-todo="${x.id}" ${x.done ? 'checked' : ''}><span class="cbx">${icon('check')}</span><span class="t">${esc(x.title)}</span>${avatar(x.person)}<button class="del" data-del="todos:${x.id}" aria-label="Ta bort ${esc(x.title)}">${icon('x')}</button></label>`;
+// Uppgifter med datum: försenade/idag först, sedan odaterade, sist kommande (så framtida ekonomiuppgifter inte tränger undan vardagen)
+const dueRank = x => !x.due_date ? 1 : x.due_date <= todayIso() ? 0 : 2;
+const todoSort = (a, b) => dueRank(a) - dueRank(b) || (a.due_date || '').localeCompare(b.due_date || '');
+const dueTag = x => { if (!x.due_date) return ''; const t = todayIso(); const late = !x.done && x.due_date < t; const lbl = late ? 'Försenad' : relDay(x.due_date) || shortDate(x.due_date); return `<span class="due ${late ? 'late' : x.due_date === t ? 'now' : ''}">${icon('calendar')}${esc(lbl)}</span>`; };
+const dueTodosOn = (ds, filtered = false) => (S.data.todos || []).filter(x => x.due_date === ds && (!filtered || S.filter.has(pcls(x.person))));
+const dayTodo = (x, late = false, compact = false) => { const ek = isEkSource(x.source); const title = compact && ek ? x.title.replace(/^💰 Ekonomi:\s*/, '💰 ') : x.title; return `<label class="wtd p-${pcls(x.person)} ${x.done ? 'done' : ''} ${late ? 'late' : ''} ${compact ? 'compact' : ''}"><input type="checkbox" class="cb" data-todo="${x.id}" ${x.done ? 'checked' : ''} aria-label="${esc(x.title)}"><span class="cbx">${icon('check')}</span><span class="wtd-t">${esc(title)}${late ? ' <em>· försenad</em>' : ''}</span>${ek && !compact ? `<button type="button" class="wtd-go" data-view-go="ekonomi" aria-label="Öppna Ekonomi" title="Öppna Ekonomi">${icon('wallet')}</button>` : ''}</label>`; };
+const todoRow = x => `<label class="row-item ${x.done ? 'done' : ''}"><input type="checkbox" class="cb" data-todo="${x.id}" ${x.done ? 'checked' : ''}><span class="cbx">${icon('check')}</span><span class="t">${esc(x.title)}${dueTag(x)}</span>${avatar(x.person)}<button class="del" data-del="todos:${x.id}" aria-label="Ta bort ${esc(x.title)}">${icon('x')}</button></label>`;
 
 // ----- Kalender
 function weekBar(title, extra = '') {
@@ -815,13 +856,14 @@ function kalender() {
   const cards = days.map((d, i) => {
     const ds = iso(d); const ev = eventsOn(ds, true); const ad = ev.filter(e => !e.start), tm = ev.filter(e => e.start);
     const m = mealFor(ds); const r = m && recipe(m.recipe_id); const isT = ds === t; let lineDone = !isT;
+    const dts = dueTodosOn(ds, true).sort((a, b) => a.done - b.done);
     const items = tm.map(e => { let line = ''; if (!lineDone && e.start > now) { line = `<div class="wnow" aria-hidden="true"><span>${now}</span></div>`; lineDone = true; }
       const past = (ds < t) || (isT && endKey(e) <= now);
       return line + `<div class="wev p-${e.person} ${e.readonly ? 'ro' : ''} ${past && isT ? 'past' : ''} ${isT && isCur(e, now) ? 'cur' : ''}" ${evAttrs(e)}><div class="wt"><b>${timeLabel(e)}</b>${srcIcon(e)}</div><span class="wtt">${esc(e.title).replace(/\//g, '/<wbr>')}</span></div>`; }).join('') + (!lineDone ? `<div class="wnow" aria-hidden="true"><span>${now}</span></div>` : '');
     const rel = relDay(ds);
     return `<div class="day ${isT ? 'today' : ''} ${ds < t ? 'pastday' : ''} ${hidePast && ds < t ? 'hidden-past' : ''}">
       <div class="dh"><span class="dn"><span class="s">${DAYS[i].slice(0, 3)}</span><span class="l">${DAYS[i]}</span></span><b>${d.getDate()}</b>${rel && rel !== 'Igår' ? `<em class="drel">${rel}</em>` : ''}</div>
-      <div class="dlist" data-day="${ds}" data-keep-scroll>${ad.length ? `<div class="adrow">${ad.map(e => `<div class="wad p-${e.person}" ${evAttrs(e)}>${srcIcon(e)}${esc(e.title)}</div>`).join('')}</div>` : ''}${items || (ad.length ? '' : '<div class="dempty">Inget inplanerat</div>')}</div>
+      <div class="dlist" data-day="${ds}" data-keep-scroll>${ad.length ? `<div class="adrow">${ad.map(e => `<div class="wad p-${e.person}" ${evAttrs(e)}>${srcIcon(e)}${esc(e.title)}</div>`).join('')}</div>` : ''}${dts.length ? `<div class="tdrow">${dts.map(x => dayTodo(x, false, true)).join('')}</div>` : ''}${items || (ad.length || dts.length ? '' : '<div class="dempty">Inget inplanerat</div>')}</div>
       <button class="day-overflow" data-overflow="${ds}" hidden aria-label="Visa fler händelser denna dag"></button>
       ${r ? `<div class="dmeal" data-recipe="${r.id}" role="button" tabindex="0" aria-label="Middag: ${esc(r.title)}">${icon('meal')}<span>${esc(r.title)}</span></div>` : ''}
       <button class="dadd" data-act="newEvent" data-date="${ds}" aria-label="Ny händelse ${DAYS[i].toLowerCase()} ${d.getDate()}/${d.getMonth() + 1}">${icon('plus')}<span>Lägg till</span></button></div>`;
@@ -835,7 +877,7 @@ function kalender() {
 
 // ----- Att göra
 function todo() {
-  const all = S.data.todos || []; const open = all.filter(x => !x.done), done = all.filter(x => x.done);
+  const all = S.data.todos || []; const open = all.filter(x => !x.done).sort(todoSort), done = all.filter(x => x.done);
   const groups = Object.keys(P).map(p => [p, open.filter(x => x.person === p)]).filter(g => g[1].length);
   return `<div class="bar"><div><h1>Att göra</h1><div class="sub">${open.length ? `${open.length} kvar` : 'Allt klart'}${done.length ? ` · ${done.length} klara` : ''}</div></div></div>
   <form class="quick" data-form="todo"><input name="title" placeholder="Vad behöver göras?" required autocomplete="off" enterkeyhint="done" aria-label="Ny uppgift" maxlength="200">${personPick()}<button class="primary">${icon('plus')}<span>Lägg till</span></button></form>
@@ -1038,7 +1080,14 @@ function pickMeal(date) {
   d.querySelectorAll('[data-pick]').forEach(b => b.onclick = async () => { closeDlg(); try { await setMeal(date, b.dataset.pick); toast('Middag vald ✓'); } catch (e) { toast('Kunde inte spara: ' + friendly(e), true); } });
 }
 async function setMeal(date, recipe_id) { if (!recipe_id) return; const m = mealFor(date); m ? await store.update('meal_plan', m.id, { recipe_id }) : await store.add('meal_plan', { date, recipe_id }); }
-const todoForm = () => { const d = form('Ny uppgift', `${field('Vad?', '<input name="title" required placeholder="T.ex. Boka tvättid" maxlength="200" autocomplete="off">')}${field('Vem', personPick())}`, v => store.add('todos', { title: v.title.trim(), person: v.person || lastPerson(), done: false }), '', 'Lägg till'); buzz(8); return d; };
+const todoForm = () => {
+  const d = form('Ny uppgift', `${field('Vad?', '<input name="title" required placeholder="T.ex. Boka tvättid" maxlength="200" autocomplete="off">')}${field('Vem', personPick())}
+    <label class="switch"><input type="checkbox" name="hasdate"><span class="sw" aria-hidden="true"></span><span>Visa i schemat på en dag</span></label>
+    <div class="todo-date" hidden>${field('Dag', datePick())}</div>`,
+    v => store.add('todos', { title: v.title.trim(), person: v.person || lastPerson(), done: false, ...(v.hasdate && v.date ? { due_date: v.date } : {}) }), '', 'Lägg till');
+  const sw = $('[name=hasdate]', d); sw.onchange = () => { $('.todo-date', d).hidden = !sw.checked; markDlgDirty(); buzz(10); };
+  bindDatePick(d); buzz(8); return d;
+};
 function addMenu() {
   const t = todayIso();
   const d = openDlg(`<div class="sheet">${hdr('Lägg till')}<div class="sh-b addmenu">
@@ -1143,9 +1192,9 @@ document.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === 
 document.addEventListener('change', e => {
   const t = e.target.dataset.todo, s = e.target.dataset.shop; if (!t && !s) return;
   const done = e.target.checked, tbl = t ? 'todos' : 'shopping_items', id = t || s;
-  const row = e.target.closest('.row-item'); row?.classList.toggle('done', done); if (done) row?.classList.add('pop');
+  document.querySelectorAll(`[data-${t ? 'todo' : 'shop'}="${id}"]`).forEach(cb => { cb.checked = done; const row = cb.closest('.row-item,.wtd'); row?.classList.toggle('done', done); if (done) row?.classList.add('pop'); });
   const rec = (S.data[tbl] || []).find(x => x.id === id); if (rec) rec.done = done; // optimistiskt, så att en omritning inte visar gammalt läge
-  setTimeout(async () => { try { await store.update(tbl, id, { done }); } catch (err) { toast('Kunde inte spara: ' + friendly(err), true); refresh(); } }, reduceMotion ? 0 : 450);
+  setTimeout(async () => { try { await store.update(tbl, id, { done }); if (rec && isEkSource(rec.source)) ekApp?.applyTodoCheck(rec.source, done).catch(err => console.warn('ek sync', err)); } catch (err) { toast('Kunde inte spara: ' + friendly(err), true); refresh(); } }, reduceMotion ? 0 : 450);
 });
 document.addEventListener('submit', async e => {
   const f = e.target.dataset.form; if (!f) return; e.preventDefault(); const v = Object.fromEntries(new FormData(e.target)); const title = (v.title || '').trim(); if (!title) return;

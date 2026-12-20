@@ -6,6 +6,7 @@ import {
 } from './defaults.js';
 import { simForecastPath } from './categorize.js';
 import { hasPin, setPin, verifyPin, clearPin } from './pin.js';
+import { EK_PHASES, parseEkSource } from './schedule.js';
 import { createFinanceStore } from './store.js';
 
 const EK_IDLE_MS = 2 * 60e3;
@@ -16,7 +17,7 @@ const fmtSigned = n => {
 };
 const amt = (txt, cls = '') => `<span class="ek-amt ${cls}">${txt}</span>`;
 
-export function mountFinanceView(host, appStore, { toast, icon, esc }) {
+export function mountFinanceView(host, appStore, { toast, icon, esc, onMonthly, onOneoff, onLoaded }) {
   const fstore = createFinanceStore(appStore);
 
   // UI-state (överlever omritningar inom Ekonomi-vyn)
@@ -71,18 +72,23 @@ export function mountFinanceView(host, appStore, { toast, icon, esc }) {
     if (!host.hidden) paint();
   }
 
+  let loadPromise = null;
   async function ensureLoaded() {
-    if (ui.loaded || ui.loading) return;
+    if (ui.loaded) return;
+    if (loadPromise) return loadPromise;
     ui.loading = true;
-    try {
+    loadPromise = (async () => {
       const st = await fstore.load();
       ui.homeVal = st.snap.property.default_estimated_value || 2000000;
       const totIn = (st.snap.profile?.monthly_net_salary || 30000) + (st.snap.profile?.partner_monthly_share || 0);
       const totBud = Object.values(st.budget).reduce((a, b) => a + b, 0);
       ui.fc.save = Math.max(5000, Math.min(25000, Math.round((totIn - totBud) / 500) * 500));
       ui.loaded = true;
-    } finally {
+      if (onLoaded) Promise.resolve(onLoaded(st)).catch(err => console.warn('ek onLoaded', err));
+    })();
+    try { await loadPromise; } finally {
       ui.loading = false;
+      loadPromise = null;
     }
   }
 
@@ -1171,6 +1177,7 @@ export function mountFinanceView(host, appStore, { toast, icon, esc }) {
       const st = fstore.getState();
       const monthly = { ...(st.tasks.monthly || {}), [ui.playMonth]: {} };
       await fstore.saveTasks({ monthly });
+      if (onMonthly) onMonthly(ui.playMonth, monthly[ui.playMonth]).catch?.(err => console.warn(err));
       toast('Månadslista rensad');
       return paint();
     }
@@ -1235,12 +1242,14 @@ export function mountFinanceView(host, appStore, { toast, icon, esc }) {
       const monthly = { ...(st.tasks.monthly || {}) };
       monthly[ui.playMonth] = { ...(monthly[ui.playMonth] || {}), [el.dataset.ekMchk]: el.checked };
       await fstore.saveTasks({ monthly });
+      if (onMonthly) onMonthly(ui.playMonth, monthly[ui.playMonth]).catch?.(err => console.warn(err));
       return paint();
     }
     if (el.dataset.ekOchk) {
       const st = fstore.getState();
       const oneoff = { ...(st.tasks.oneoff || {}), [el.dataset.ekOchk]: el.checked };
       await fstore.saveTasks({ oneoff });
+      if (onOneoff) onOneoff(el.dataset.ekOchk, el.checked).catch?.(err => console.warn(err));
       return paint();
     }
     if (el.dataset.ekBud) {
@@ -1382,10 +1391,32 @@ export function mountFinanceView(host, appStore, { toast, icon, esc }) {
     await handleCsvFiles(e.dataTransfer?.files);
   });
 
+  // Bockas en Ekonomi-uppgift av i schemat speglas den i Ekonomins checklista (utan att visa något bakom PIN-låset)
+  async function applyTodoCheck(source, done) {
+    const p = parseEkSource(source);
+    if (!p) return;
+    await ensureLoaded();
+    const st = fstore.getState();
+    if (p.kind === 'm') {
+      const ph = EK_PHASES.find(x => x.key === p.key);
+      if (!ph) return;
+      const monthly = { ...(st.tasks.monthly || {}) };
+      const cur = { ...(monthly[p.month] || {}) };
+      ph.ids.forEach(id => { cur[id] = done; });
+      monthly[p.month] = cur;
+      await fstore.saveTasks({ monthly });
+    } else {
+      await fstore.saveTasks({ oneoff: { ...(st.tasks.oneoff || {}), [p.id]: done } });
+    }
+    if (!host.hidden && ui.mode === 'unlocked') paint();
+  }
+
   return {
     open,
     lock,
     resetAutoLock,
+    applyTodoCheck,
+    preload: () => ensureLoaded().catch(err => console.warn('ek preload', err)),
     isUnlocked: () => ui.mode === 'unlocked',
   };
 }
