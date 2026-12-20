@@ -127,3 +127,24 @@ async function departures(req,env,ctx) {
     return vtJson({status:'unavailable',stop:'Lackarebäck',departures:[]});
   }
 }
+
+// Same-origin proxy för Rose & Root-tjänsten (delad trädgård, påminnelser och Ask Ruthy).
+const RR_UPSTREAM='https://rose-and-root-reminders.rose-and-root-reminders.workers.dev';
+const RR_PATHS=/^\/(garden|health|chat|plant-profile|reminders(?:\/[A-Za-z0-9_-]+)?)$/;
+const RR_METHODS=new Set(['GET','POST','PUT','DELETE']);
+async function roseAndRoot(req,u) {
+  const origin=req.headers.get('Origin');
+  if(origin && origin!==u.origin) return new Response(JSON.stringify({error:'Forbidden origin'}),{status:403,headers:{'Content-Type':'application/json; charset=utf-8'}});
+  if(!RR_METHODS.has(req.method)) return new Response(null,{status:405,headers:{Allow:'GET, POST, PUT, DELETE'}});
+  const sub=u.pathname.slice('/api/rose-and-root'.length)||'/';
+  if(!RR_PATHS.test(sub)) return new Response(JSON.stringify({error:'Not found'}),{status:404,headers:{'Content-Type':'application/json; charset=utf-8'}});
+  const headers={'Accept':'application/json'};
+  const ct=req.headers.get('Content-Type'); if(ct) headers['Content-Type']=ct;
+  const rk=req.headers.get('X-Rose-Reminder-Key'); if(rk) headers['X-Rose-Reminder-Key']=rk;
+  try {
+    const up=await fetch(RR_UPSTREAM+sub,{method:req.method,headers,body:(req.method==='GET'||req.method==='DELETE')?undefined:req.body,signal:AbortSignal.timeout(25000)});
+    return new Response(up.body,{status:up.status,headers:{'Content-Type':up.headers.get('Content-Type')||'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
+  } catch {
+    return new Response(JSON.stringify({error:'Rose & Root service temporarily unavailable.'}),{status:502,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}});
+  }
+}

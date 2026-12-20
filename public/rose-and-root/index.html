@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f8f5ed"><meta name="description" content="Rose & Root. Mary Rose’s personal plant journal, with watering records, growing memories, and care for every Swedish season.">
+  <title>Rose & Root · Mary’s little green world</title>
+  <link rel="preload" href="assets/fonts/fraunces-normal-500.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="preload" href="assets/fonts/dm-sans-normal-400.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="style.css">
+  <script src="embed-bridge.js" defer></script><script src="plants.js" defer></script><script src="charm.js" defer></script><script src="weather.js" defer></script><script src="prompts.js" defer></script><script src="reminders.js" defer></script><script src="garden-cloud.js" defer></script><script src="assistant.js" defer></script><script src="app.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="header"><a href="#garden" class="brand"><span class="brand-icon">❧</span><span>rose <i>&</i> root<small>A LITTLE LOVE. A LOT OF LEAVES.</small></span></a><nav aria-label="Main navigation"><a href="#garden" data-page="garden">My garden</a><a href="#care" data-page="care">Care corner</a><a href="#journal" data-page="journal">Plant stories</a><a href="#seasons" data-page="seasons">The seasons</a></nav><button class="avatar" id="open-settings" aria-label="Garden settings and backups">MR<span>✿</span></button></header>
+  <main id="main"></main>
+  <footer><a class="brand" href="#garden">rose <i>&</i> root</a><p>A little green world for <strong>Mary Rose Mercado.</strong><br>Rooted in Sweden. Grown with love.</p><button class="text-button" id="backup-footer">Your garden, safely kept ↗</button></footer>
+  <dialog id="modal"><button class="dialog-close" aria-label="Close dialog">×</button><div id="modal-content"></div></dialog>
+  <button class="rooty-launcher" id="rooty-launcher" aria-controls="rooty-panel" aria-expanded="false"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#plant"></use></svg><span>Ask Ruthy</span></button>
+  <aside class="rooty-panel" id="rooty-panel" role="dialog" aria-labelledby="rooty-title" hidden>
+    <header class="rooty-header"><div class="rooty-title"><span aria-hidden="true">❧</span><div><h2 id="rooty-title">Ask Ruthy</h2><p>Your plant-care companion</p></div></div><button id="rooty-close" class="rooty-close" aria-label="Close Ruthy">×</button></header>
+    <label class="rooty-plant-picker"><span>Ask about</span><select id="rooty-plant" aria-label="Choose a plant for Ruthy"></select></label>
+    <div class="rooty-conversation" id="rooty-conversation" role="log" aria-live="polite" aria-relevant="additions"></div>
+    <div class="rooty-photo-preview" id="rooty-photo-preview" hidden></div>
+    <form class="rooty-form" id="rooty-form">
+      <label class="rooty-input-label" for="rooty-input">What would you like to know?</label>
+      <textarea id="rooty-input" maxlength="2000" rows="2" placeholder="Ask about yellow leaves, watering, pests…" required></textarea>
+      <div class="rooty-form-actions"><label class="rooty-photo-button"><input id="rooty-photo" type="file" accept="image/jpeg,image/png,image/webp"><span>＋ Add photo</span></label><button class="btn small" id="rooty-submit">Ask Ruthy</button></div>
+      <p>Ruthy can make mistakes. Check urgent toxicity concerns with a vet or poison service.</p>
+    </form>
+  </aside>
+  <div id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
