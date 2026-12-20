@@ -315,9 +315,6 @@ export function mountFinanceView(host, appStore, { toast, icon, esc }) {
           <button type="button" class="ek-key" data-ek-digit="0">0</button>
           <button type="button" class="ek-key fn" data-ek-pin-back aria-label="Sudda">⌫</button>
         </div>
-        <div class="ek-lock-foot">
-          <button type="button" class="ek-btn" data-ek-act="openShared">👥 Öppna delad boendekalkyl (utan PIN)</button>
-        </div>
       </div>
     </div>`;
   }
