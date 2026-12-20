@@ -107,3 +107,67 @@ grant execute on function public.is_household() to authenticated;
 -- insert into public.household_members(user_id) select id from auth.users where lower(email) = lower('familj@example.com');
 -- household_emails används inte längre av policyerna och kan tas bort när ni ser att inloggningen fungerar:
 -- drop table public.household_emails;
+
+-- 005: Ekonomi (Privatekonomi – saldo, transaktioner, budget, regler & abonnemang)
+-- Som standard kopplas åtkomsten till household_members (så det fungerar direkt med hushållets inloggning
+-- på surfplattan tillsammans med 4-siffrig PIN i gränssnittet). Om ni senare skapar separata konton kan
+-- is_finance_owner() skärpas till enbart Niklas user_id:
+--   $$ select (select auth.uid()) = 'DIN-USER-UUID-HÄR'::uuid $$
+create or replace function public.is_finance_owner() returns boolean
+language sql stable security definer set search_path = '' as
+$$ select public.is_household() $$;
+revoke all on function public.is_finance_owner() from public, anon;
+grant execute on function public.is_finance_owner() to authenticated;
+
+create table if not exists public.finance_state (
+  id text primary key default 'main',
+  snapshot jsonb not null default '{}'::jsonb,
+  budget jsonb not null default '{}'::jsonb,
+  tasks jsonb not null default '{}'::jsonb,
+  sheets_url text,
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.finance_transactions (
+  id text primary key,
+  src text not null check (src in ('Swedbank', 'Avanza')),
+  tx_date date not null,
+  description text not null,
+  amount numeric(12,2) not null,
+  category text not null,
+  subcategory text not null default '',
+  manual_override boolean not null default false,
+  created_at timestamptz not null default now()
+);
+create index if not exists finance_tx_date_idx on public.finance_transactions(tx_date desc);
+create index if not exists finance_tx_src_idx on public.finance_transactions(src);
+
+create table if not exists public.finance_rules (
+  pattern text primary key,
+  category text not null,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.finance_subscriptions (
+  id text primary key,
+  name text not null,
+  category text not null,
+  monthly numeric(10,2) not null default 0,
+  cycle text not null default 'Månadsvis',
+  status text not null default 'active' check (status in ('active', 'check', 'ending', 'cancelled')),
+  next_date text not null default '',
+  payment text not null default '',
+  source text not null default '',
+  note text not null default '',
+  sim_cancel boolean not null default false,
+  created_at timestamptz not null default now()
+);
+
+do $$ declare t text; begin
+  foreach t in array array['finance_state','finance_transactions','finance_rules','finance_subscriptions'] loop
+    execute format('alter table public.%I enable row level security', t);
+    execute format('drop policy if exists finance_owner_all on public.%I', t);
+    execute format('create policy finance_owner_all on public.%I for all to authenticated using ((select public.is_finance_owner())) with check ((select public.is_finance_owner()))', t);
+    execute format('revoke all on public.%I from anon', t);
+    execute format('grant select, insert, update, delete on public.%I to authenticated', t);
+  end loop; end $$;

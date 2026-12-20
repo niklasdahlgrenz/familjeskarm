@@ -8,6 +8,7 @@ import { icon } from './icons.js';
 import { weather, loadWeather, wxIcon, wxText, deg, num, weatherPlace } from './weather.js';
 
 import { transit, loadTransit } from './transit.js';
+import { mountFinanceView } from './finance/view.js';
 
 // Fasta färger per person (styrs av CSS-klasserna p-niklas/p-sambo/p-gemensamt)
 const P = { niklas: 'Hubby', sambo: 'Wifey', gemensamt: 'Gemensamt' };
@@ -18,7 +19,8 @@ const $ = (s, r = document) => r.querySelector(s);
 const S = { view: 'hem', lastMainView: 'hem', week: thisMonday(), data: {}, loaded: false, filter: new Set(Object.keys(P)), feeds: [], feedErr: [], feedStatus: {}, feedsLoading: false, showPast: false, open: new Set() };
 const keepOpen = k => `data-keep="${k}"${S.open.has(k) ? ' open' : ''}`;
 const CORE_VIEWS = [['hem', 'home', 'Hem'], ['kalender', 'calendar', 'Kalender'], ['todo', 'checksq', 'Att göra'], ['matsedel', 'meal', 'Matsedel'], ['recept', 'book', 'Recept'], ['inkop', 'cart', 'Inköp']];
-const VIEWS = [...CORE_VIEWS, ['vaxter', 'plant', 'Rose & Root']];
+const VIEWS = [...CORE_VIEWS, ['vaxter', 'plant', 'Rose & Root'], ['ekonomi', 'wallet', 'Ekonomi']];
+let ekApp = null, ekActive = false;
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const isPhone = () => matchMedia('(max-width: 820px)').matches;
 const SRC = { icloud: ['apple', 'iPhone-kalendern'], personalkollen: ['briefcase', 'Personalkollen'], google: ['calendar', 'Google Kalender'], outlook: ['calendar', 'Outlook'], other: ['link', 'den ursprungliga kalendern'] };
@@ -523,10 +525,12 @@ function shell() {
     ${CORE_VIEWS.map(([k, i, l]) => `<button data-view="${k}">${icon(i)}<small>${l}</small></button>`).join('')}
     <div class="nav-sep" aria-hidden="true"></div>
     <button class="nav-rr" data-view="vaxter">${icon('plant')}<small>Rose &amp; Root</small></button>
+    <button class="nav-ek" data-view="ekonomi">${icon('wallet')}<small>Ekonomi</small></button>
     <div class="nav-foot"><button id="theme" class="nav-mini"></button><button id="settings" class="nav-mini" aria-label="Inställningar" title="Inställningar">${icon('settings')}</button></div></nav>
-  <header class="mbar"><div><div class="m-date" id="mdate"></div><h1 class="m-title" id="mtitle"></h1></div><div class="m-act"><button id="rr-top" class="rr-pill" type="button" aria-label="Växla till Rose &amp; Root">${icon('plant')}<span>Rose &amp; Root</span></button><button id="theme2" class="round"></button><button id="settings2" class="round" aria-label="Inställningar">${icon('settings')}</button></div></header>
+  <header class="mbar"><div><div class="m-date" id="mdate"></div><h1 class="m-title" id="mtitle"></h1></div><div class="m-act"><button id="ek-top" class="ek-pill" type="button" aria-label="Växla till Ekonomi">${icon('wallet')}<span>Ekonomi</span></button><button id="rr-top" class="rr-pill" type="button" aria-label="Växla till Rose &amp; Root">${icon('plant')}<span>Rose &amp; Root</span></button><button id="theme2" class="round"></button><button id="settings2" class="round" aria-label="Inställningar">${icon('settings')}</button></div></header>
   <main id="main" tabindex="-1"></main>
   <section id="rr-host" class="rr-host" hidden aria-label="Rose &amp; Root"></section>
+  <section id="ek-host" class="ek-host" hidden aria-label="Ekonomi"></section>
   <button class="fab" id="fab" aria-label="Lägg till">${icon('plus')}</button>
   <div id="net" class="net" hidden role="status">${icon('wifioff')}<span>Offline – visar senast sparade data</span></div>
   <dialog id="dlg" aria-labelledby="dlg-title"></dialog><div id="night" class="night" hidden role="button" tabindex="0" aria-label="Väck skärmen i två minuter"><div class="n-content"><div class="n-clock"></div><div class="n-date"></div><div class="n-weather"></div><div class="n-next"></div><div class="n-hint">Tryck för att väcka skärmen</div></div></div>`;
@@ -534,6 +538,9 @@ function shell() {
   const cycle = () => { const o = ['auto', 'light', 'dark']; localStorage.setItem('fs-theme', o[(o.indexOf(themePref()) + 1) % 3]); applyTheme(); toast(THEME_TXT[themePref()]); };
   $('#theme').onclick = cycle; $('#theme2').onclick = cycle; $('#settings').onclick = settings; $('#settings2').onclick = settings;
   $('#rr-top').onclick = () => go(S.view === 'vaxter' ? (S.lastMainView || 'hem') : 'vaxter');
+  $('#ek-top').onclick = () => go(S.view === 'ekonomi' ? (S.lastMainView || 'hem') : 'ekonomi');
+  ekActive = false;
+  ekApp = mountFinanceView($('#ek-host'), store, { toast, icon, esc });
   $('#fab').onclick = addMenu; $('#night').onclick = wake;
   // Omritningar hoppas över medan en dialog är öppen – ta igen dem när den stängs.
   // close-händelsen kommer asynkront: har en ny dialog redan öppnats (t.ex. Lägg till → Händelse) ska dess bindningar inte städas bort.
@@ -549,11 +556,16 @@ function shell() {
 function renderNet() { const n = $('#net'); if (n) n.hidden = navigator.onLine; }
 const logo = () => `<svg viewBox="0 0 48 48" class="logo" aria-hidden="true"><defs><linearGradient id="lgbg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fffaf3"/><stop offset="1" stop-color="#fde8ff"/></linearGradient></defs><rect width="48" height="48" rx="14" fill="url(#lgbg)"/><circle cx="16.5" cy="17" r="7.2" fill="#22c55e"/><circle cx="14.2" cy="15.8" r="1.15" fill="#052e16"/><circle cx="18.4" cy="15.8" r="1.15" fill="#052e16"/><path d="M14.5 18.6 q2 1.7 4 0" fill="none" stroke="#052e16" stroke-width=".9" stroke-linecap="round"/><circle cx="31.5" cy="17" r="7.2" fill="#3b82f6"/><circle cx="29.2" cy="15.8" r="1.15" fill="#0f172a"/><circle cx="33.4" cy="15.8" r="1.15" fill="#0f172a"/><path d="M29.5 18.6 q2 1.7 4 0" fill="none" stroke="#0f172a" stroke-width=".9" stroke-linecap="round"/><rect x="8" y="22" width="32" height="20" rx="5" fill="#fff" stroke="#ec4899" stroke-width="2"/><rect x="8" y="22" width="32" height="6.5" rx="5" fill="#ec4899"/><rect x="8" y="25.5" width="32" height="3" fill="#ec4899"/><circle cx="15" cy="33.5" r="2" fill="#22c55e"/><circle cx="24" cy="33.5" r="2" fill="#3b82f6"/><circle cx="33" cy="33.5" r="2" fill="#f9a8d4"/><circle cx="15" cy="38.8" r="2" fill="#86efac"/><circle cx="24" cy="38.8" r="2" fill="#93c5fd"/><circle cx="33" cy="38.8" r="2" fill="#fbcfe8"/><circle cx="24" cy="21.5" r="5.2" fill="#fff"/><path d="M24 23.4 C24 21.7 22.7 20.7 21.4 20.7 C20.3 20.7 19.6 21.5 19.6 22.5 C19.6 24.4 22.4 25.7 24 27 C25.6 25.7 28.4 24.4 28.4 22.5 C28.4 21.5 27.7 20.7 26.6 20.7 C25.3 20.7 24 21.7 24 23.4 Z" fill="#ec4899"/></svg>`;
 function go(v) {
-  if (v === S.view) { if (v !== 'vaxter') $('#main').scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' }); return; }
-  if (v !== 'vaxter') S.lastMainView = v;
+  if (v === S.view) {
+    if (v === 'ekonomi') $('#ek-host')?.scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' });
+    else if (v !== 'vaxter') $('#main').scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' });
+    return;
+  }
+  if (S.view === 'ekonomi' && v !== 'ekonomi') { ekActive = false; ekApp?.lock(); }
+  if (v !== 'vaxter' && v !== 'ekonomi') S.lastMainView = v;
   S.view = v; S.open.clear(); if (v !== 'kalender') S.showPast = false;
-  if (document.startViewTransition && !reduceMotion && v !== 'vaxter') document.startViewTransition(() => render()); else render();
-  if (v !== 'vaxter') $('#main').scrollTop = 0;
+  if (document.startViewTransition && !reduceMotion && v !== 'vaxter' && v !== 'ekonomi') document.startViewTransition(() => render()); else render();
+  if (v !== 'vaxter' && v !== 'ekonomi') $('#main').scrollTop = 0;
 }
 let lastMin = '', tickTimer;
 function tick() {
@@ -608,7 +620,7 @@ function updateNightContent() {
   const m = Math.floor(Date.now() / 60000);
   $('.n-content', n).style.transform = `translate(${(m % 9 - 4) * 7}px,${(Math.floor(m / 9) % 7 - 3) * 6}px)`;
 }
-function sleepScreen() { const n = $('#night'); if (!n) return; n.hidden = false; lastNightMinute = ''; updateNightContent(); }
+function sleepScreen() { const n = $('#night'); if (!n) return; if (ekActive) { ekActive = false; ekApp?.lock(); } n.hidden = false; lastNightMinute = ''; updateNightContent(); }
 function wake() { awakeUntil = Date.now() + NIGHT_WAKE_MS; $('#night').hidden = true; requestWakeLock(); resetIdle(); }
 const IDLE_MS = 3 * 60e3, DLG_IDLE_MS = 30 * 60e3;
 // Körs var tredje minut utan beröring (armas om av sig själv, så veckoskifte och väntande uppdatering fångas även på en orörd skärm).
@@ -624,7 +636,7 @@ const resetIdle = () => { clearTimeout(idle); idle = setTimeout(() => {
   }
   if (pendingReload) return location.reload();
   const wk = thisMonday();
-  if (S.view !== 'hem' || iso(S.week) !== iso(wk)) { S.view = 'hem'; S.week = wk; S.showPast = false; S.open.clear(); render(); }
+  if (S.view !== 'hem' || iso(S.week) !== iso(wk)) { if (ekActive) { ekActive = false; ekApp?.lock(); } S.view = 'hem'; S.week = wk; S.showPast = false; S.open.clear(); render(); }
   resetIdle();
 }, IDLE_MS); };
 // capture: räkna även tryck som stoppas längre ner (t.ex. inne i tidväljaren)
@@ -646,16 +658,21 @@ function ensureRoseFrame() {
 function render(animate = true) {
   const m = $('#main'); if (!m || touchDrag) return;
   const isRR = S.view === 'vaxter';
+  const isEK = S.view === 'ekonomi';
   const appEl = $('#app'); if (appEl) appEl.dataset.view = S.view;
   document.querySelectorAll('.nav [data-view]').forEach(b => { const on = b.dataset.view === S.view; b.classList.toggle('on', on); on ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); });
   const rrTop = $('#rr-top'); if (rrTop) { rrTop.classList.toggle('on', isRR); rrTop.setAttribute('aria-pressed', String(isRR)); rrTop.innerHTML = isRR ? `${icon('left')}<span>Familjen</span>` : `${icon('plant')}<span>Rose &amp; Root</span>`; rrTop.setAttribute('aria-label', isRR ? 'Tillbaka till Familjeskärmen' : 'Öppna Rose & Root'); }
+  const ekTop = $('#ek-top'); if (ekTop) { ekTop.classList.toggle('on', isEK); ekTop.setAttribute('aria-pressed', String(isEK)); ekTop.innerHTML = isEK ? `${icon('left')}<span>Familjen</span>` : `${icon('wallet')}<span>Ekonomi</span>`; ekTop.setAttribute('aria-label', isEK ? 'Tillbaka till Familjeskärmen' : 'Öppna Ekonomi'); }
   const title = VIEWS.find(v => v[0] === S.view)[2]; if ($('#mtitle')) $('#mtitle').textContent = S.view === 'hem' ? greeting() : title;
   document.title = (S.view === 'hem' ? '' : title + ' · ') + 'Familjeskärmen';
-  const host = $('#rr-host'), fab = $('#fab');
+  const host = $('#rr-host'), ekHost = $('#ek-host'), fab = $('#fab');
   if (host) host.hidden = !isRR;
-  m.hidden = isRR;
-  if (fab) fab.hidden = isRR;
+  if (ekHost) ekHost.hidden = !isEK;
+  m.hidden = isRR || isEK;
+  if (fab) fab.hidden = isRR || isEK;
+  if (!isEK && ekActive) { ekActive = false; ekApp?.lock(); }
   if (isRR) { ensureRoseFrame(); syncRoseTheme(document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'); return; }
+  if (isEK) { if (!ekActive) { ekActive = true; ekApp?.open(); } return; }
   const st = m.scrollTop; const keep = !animate; const sx = keep ? [...m.querySelectorAll('[data-keep-scroll]')].map(x => x.scrollTop) : [];
   m.className = 'view-' + S.view + (animate && !reduceMotion ? ' enter' : '');
   const html = S.loaded ? ({ hem, kalender, todo, matsedel, recept, inkop })[S.view]() : skeleton();
@@ -1216,7 +1233,7 @@ async function boot() {
 }
 store.onAuthChange?.((ev, has) => {
   if (ev === 'PASSWORD_RECOVERY') { booting = false; recoveryScreen(); return; }
-  if (ev === 'SIGNED_OUT') { if ($('#main') || $('#rf')) loginScreen('Du har loggats ut – logga in igen.'); return; } // annars visas gammal data i det tysta
+  if (ev === 'SIGNED_OUT') { ekActive = false; ekApp?.lock(); if ($('#main') || $('#rf')) loginScreen('Du har loggats ut – logga in igen.'); return; } // annars visas gammal data i det tysta
   if (store.isPasswordRecovery?.()) return; // stanna på återställningsskärmen tills lösenordet är bytt
   if (!has || (ev !== 'SIGNED_IN' && ev !== 'TOKEN_REFRESHED')) return;
   if ($('#lf') || $('#ff')) boot(); else if (Date.now() - lastRefresh > 30e3) refresh();

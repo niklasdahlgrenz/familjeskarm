@@ -6,3 +6,5 @@ dist
 screenshots/
 *.log
 scripts/worker.generated.js
+supabase/*.local.sql
+*.local.json
