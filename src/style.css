@@ -782,3 +782,30 @@ html[data-theme="dark"] .wtd-go{color:#93c5fd;background:color-mix(in srgb,#60a5
 .wtd.compact{gap:6px;padding:5px 6px 5px 5px;align-items:flex-start}
 .wtd.compact .cbx{width:22px;height:22px;margin-top:1px}
 .wtd.compact .wtd-t{font-size:13.5px}
+
+/* ===== Smart Kitchen (Matsedel, Recept, Cooking Mode & Butiksordning i Inköp) ===== */
+.bar-acts{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.pill.k-acc{background:color-mix(in srgb,var(--acc) 14%,var(--solid));color:var(--acc);border-color:color-mix(in srgb,var(--acc) 35%,var(--line))}
+.k-seg{display:inline-flex;align-items:center;gap:3px;padding:3px;border-radius:999px;background:var(--bg2);border:1px solid var(--line)}
+.k-seg-b{height:32px;padding:0 12px;border-radius:999px;border:0;background:transparent;color:var(--fg2);font-size:13px;font-weight:650;cursor:pointer;white-space:nowrap}
+.k-seg-b.on{background:var(--solid);color:var(--fg);box-shadow:var(--sh1)}
+.shop-src{display:inline-block;margin-left:8px;font-style:normal;font-size:11.5px;font-weight:600;color:var(--mut);padding:1px 7px;border-radius:999px;background:var(--bg2)}
+.k-plan-list{display:flex;flex-direction:column;gap:8px}
+.k-plan-row{display:flex;align-items:center;gap:14px;padding:12px 14px;border-radius:14px;background:var(--bg2);border:1px solid var(--line)}
+.k-plan-row.kept{opacity:.68}
+.k-plan-day{min-width:98px;display:flex;flex-direction:column;gap:4px}
+.k-plan-meal{flex:1;min-width:0}
+.k-tag{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;background:color-mix(in srgb,var(--acc) 13%,transparent);color:var(--acc);width:fit-content}
+.k-tag.warn{background:color-mix(in srgb,#f59e0b 18%,transparent);color:#b45309}
+html[data-theme="dark"] .k-tag.warn{color:#fbbf24}
+.rv-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px}
+.recipe-v.cook-mode .rv-head{padding-right:54px}
+.rv-head h2{margin:0}
+.rv-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.recipe-v .ing li{cursor:pointer;border-radius:10px;padding:6px 10px 6px 22px;transition:background .15s,opacity .15s}
+.recipe-v .steps li{cursor:pointer;border-radius:10px;padding:6px 10px 6px 40px;transition:background .15s,opacity .15s}
+.recipe-v .ing li:hover,.recipe-v .steps li:hover{background:var(--bg2)}
+.recipe-v .ing li.checked,.recipe-v .steps li.checked{opacity:.45;text-decoration:line-through}
+.recipe-v.cook-mode .sh-b{font-size:18px;line-height:1.55}
+.recipe-v.cook-mode .ing li{padding:11px 14px 11px 28px;margin-bottom:6px;background:var(--bg2)}
+.recipe-v.cook-mode .steps li{padding:11px 14px 11px 46px;margin-bottom:6px;background:var(--bg2)}

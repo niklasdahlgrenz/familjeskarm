@@ -12,6 +12,10 @@ import { mountFinanceView } from './finance/view.js';
 import { mountGardenView } from './garden/view.js';
 import { mountHealthView } from './health/view.js';
 import { EK_PHASES, monthlyPlan, oneoffPlan, phaseDone, isEkSource } from './finance/schedule.js';
+import {
+  groupShoppingByAisle, collectWeekIngredients, buildWeeklyMenu,
+  findFridgeMeals, parseRecipeText, scaleIngredient,
+} from './kitchen/smart.js';
 
 // Fasta färger per person (styrs av CSS-klasserna p-niklas/p-sambo/p-gemensamt)
 const P = { niklas: 'Hubby', sambo: 'Wifey', gemensamt: 'Gemensamt' };
@@ -956,7 +960,7 @@ const personPick = (v) => { const cur = v || lastPerson(); return `<div class="p
 // ----- Matsedel
 function matsedel() {
   const t = todayIso(); const recs = S.data.recipes || [];
-  return weekBar('Matsedel', `<button class="pill" data-act="mealsToShopping">${icon('cart')}Till inköpslistan</button>`) + `<div class="mealgrid"><div class="mdays">${weekDates().map((d, i) => {
+  return weekBar('Matsedel', `<button class="pill k-acc" data-act="planWeek">${icon('sparkle')}Planera veckan</button><button class="pill" data-act="mealsToShopping">${icon('cart')}Till inköpslistan</button>`) + `<div class="mealgrid"><div class="mdays">${weekDates().map((d, i) => {
     const ds = iso(d); const m = mealFor(ds); const r = m && recipe(m.recipe_id);
     return `<div class="mday ${ds === t ? 'today' : ''} ${ds < t ? 'pastday' : ''} ${r ? '' : 'emptyday'}" data-drop="${ds}" data-act="pickMeal" data-date="${ds}" role="button" tabindex="0" aria-label="${DAYS[i]}: ${r ? esc(r.title) + ' – tryck för att byta' : 'välj middag'}">
       ${r ? imgOr(r, 'm-img') : `<div class="m-img add">${icon('plus')}</div>`}
@@ -970,20 +974,45 @@ function matsedel() {
 // ----- Recept
 function recept() {
   const recs = S.data.recipes || [];
-  return `<div class="bar"><div><h1>Recept</h1><div class="sub">${recs.length} ${recs.length === 1 ? 'sparat' : 'sparade'}</div></div><button class="primary" data-act="newRecipe">${icon('plus')}<span>Nytt recept</span></button></div>
+  return `<div class="bar"><div><h1>Recept</h1><div class="sub">${recs.length} ${recs.length === 1 ? 'sparat' : 'sparade'}</div></div>
+    <div class="bar-acts">
+      <button class="pill" data-act="fridgeRescue">🧊 Vad finns hemma?</button>
+      <button class="pill" data-act="importRecipe">${icon('upload')}Importera</button>
+      <button class="primary" data-act="newRecipe">${icon('plus')}<span>Nytt recept</span></button>
+    </div></div>
   ${recs.length ? `<div class="recipes">${recs.map(r => `<article class="rcard" data-recipe="${r.id}" role="button" tabindex="0">${imgOr(r, 'rc-img')}<div class="rc-b"><b>${esc(r.title)}</b><small>${ingr(r).length || stepsOf(r).length ? `${ingr(r).length} ingredienser · ${stepsOf(r).length} steg` : 'Inga ingredienser än'}</small></div></article>`).join('')}</div>`
-    : `<div class="card">${empty('book', 'Receptboken är tom 📖', 'Spara era favoriter så blir matsedeln enkel.', `<button class="primary" data-act="newRecipe">${icon('plus')}<span>Nytt recept</span></button>`)}</div>`}`;
+    : `<div class="card">${empty('book', 'Receptboken är tom 📖', 'Importera från ICA/Köket eller spara era favoriter så blir matsedeln enkel.', `<button class="primary" data-act="importRecipe">${icon('upload')}<span>Importera recept</span></button>`)}</div>`}`;
 }
 
 // ----- Inköp
+const shopGroupMode = () => localStorage.getItem('fs-shop-mode') || 'aisle';
 function inkop() {
   const it = S.data.shopping_items || []; const open = it.filter(x => !x.done), done = it.filter(x => x.done);
-  const row = x => `<label class="row-item ${x.done ? 'done' : ''}"><input type="checkbox" class="cb" data-shop="${x.id}" ${x.done ? 'checked' : ''}><span class="cbx">${icon('check')}</span><span class="t">${esc(x.title)}</span><button class="del" data-del="shopping_items:${x.id}" aria-label="Ta bort ${esc(x.title)}">${icon('x')}</button></label>`;
-  const bySrc = {}; open.forEach(x => (bySrc[x.source || 'Övrigt'] ||= []).push(x));
-  const keys = Object.keys(bySrc).sort((a, b) => a === 'Övrigt' ? -1 : b === 'Övrigt' ? 1 : a.localeCompare(b, 'sv'));
-  return `<div class="bar"><div><h1>Inköpslista</h1><div class="sub">${open.length ? `${open.length} ${open.length === 1 ? 'vara' : 'varor'} kvar` : 'Inget kvar att handla'}${done.length ? ` · ${done.length} i korgen` : ''}</div></div><button class="pill" data-act="mealsToShopping">${icon('meal')}Från veckans matsedel</button></div>
+  const mode = shopGroupMode();
+  const row = x => `<label class="row-item ${x.done ? 'done' : ''}"><input type="checkbox" class="cb" data-shop="${x.id}" ${x.done ? 'checked' : ''}><span class="cbx">${icon('check')}</span><span class="t">${esc(x.title)}${mode === 'aisle' && x.source ? `<em class="shop-src">${esc(x.source)}</em>` : ''}</span><button class="del" data-del="shopping_items:${x.id}" aria-label="Ta bort ${esc(x.title)}">${icon('x')}</button></label>`;
+  let groupsHtml = '';
+  if (open.length) {
+    if (mode === 'aisle') {
+      const aisles = groupShoppingByAisle(open);
+      groupsHtml = `<div class="groups">${aisles.map(a => `<section class="card group"><header><h3>${esc(a.label)}</h3><span class="count">${a.items.length}</span></header><div class="list">${a.items.map(row).join('')}</div></section>`).join('')}</div>`;
+    } else {
+      const bySrc = {}; open.forEach(x => (bySrc[x.source || 'Övrigt'] ||= []).push(x));
+      const keys = Object.keys(bySrc).sort((a, b) => a === 'Övrigt' ? -1 : b === 'Övrigt' ? 1 : a.localeCompare(b, 'sv'));
+      groupsHtml = `<div class="groups">${keys.map(k => `<section class="card group"><header><h3>${k === 'Övrigt' ? 'Varor' : esc(k)}</h3><span class="count">${bySrc[k].length}</span></header><div class="list">${bySrc[k].map(row).join('')}</div></section>`).join('')}</div>`;
+    }
+  } else {
+    groupsHtml = `<div class="card">${empty('cart', 'Inköpslistan är tom 🛒', 'Lägg till varor ovan eller hämta från veckans matsedel.')}</div>`;
+  }
+  return `<div class="bar"><div><h1>Inköpslista</h1><div class="sub">${open.length ? `${open.length} ${open.length === 1 ? 'vara' : 'varor'} kvar` : 'Inget kvar att handla'}${done.length ? ` · ${done.length} i korgen` : ''}</div></div>
+    <div class="bar-acts">
+      <div class="k-seg" role="group" aria-label="Gruppering">
+        <button type="button" class="k-seg-b ${mode === 'aisle' ? 'on' : ''}" data-shop-mode="aisle">🛒 Butiksordning</button>
+        <button type="button" class="k-seg-b ${mode === 'recipe' ? 'on' : ''}" data-shop-mode="recipe">📖 Per recept</button>
+      </div>
+      <button class="pill" data-act="mealsToShopping">${icon('meal')}Från veckans matsedel</button>
+    </div></div>
   <form class="quick" data-form="shop"><input name="title" placeholder="Lägg till vara…" required autocomplete="off" enterkeyhint="done" aria-label="Ny vara" maxlength="200"><button class="primary">${icon('plus')}<span>Lägg till</span></button></form>
-  ${open.length ? `<div class="groups">${keys.map(k => `<section class="card group"><header><h3>${k === 'Övrigt' ? 'Varor' : esc(k)}</h3><span class="count">${bySrc[k].length}</span></header><div class="list">${bySrc[k].map(row).join('')}</div></section>`).join('')}</div>` : `<div class="card">${empty('cart', 'Inköpslistan är tom 🛒', 'Lägg till varor ovan eller hämta från veckans matsedel.')}</div>`}
+  ${groupsHtml}
   ${done.length ? `<details class="card done-box" ${keepOpen('done-shop')}><summary>I korgen (${done.length})</summary><div class="list">${done.map(row).join('')}</div><button class="link" data-act="clearShop">${icon('trash')}Rensa avbockade</button></details>` : ''}`;
 }
 
@@ -1130,12 +1159,257 @@ function recipeDlg(r = { ingredients: [], steps: [] }) {
 const lines = s => String(s || '').split('\n').map(x => x.trim()).filter(Boolean);
 function showRecipe(r) {
   if (!r) return;
-  const d = openDlg(`<div class="sheet recipe-v">${imgOr(r, 'rv-img')}<button class="round floating" data-close aria-label="Stäng">${icon('x')}</button>
-    <div class="sh-b"><h2 id="dlg-title">${esc(r.title)}</h2>${ingr(r).length || stepsOf(r).length ? `<div class="rv-cols"><section><h3>Ingredienser</h3>${ingr(r).length ? `<ul class="ing">${ingr(r).map(i => `<li>${esc(i)}</li>`).join('')}</ul>` : '<p class="muted">Inga ingredienser.</p>'}</section>
-    <section><h3>Gör så här</h3>${stepsOf(r).length ? `<ol class="steps">${stepsOf(r).map(i => `<li>${esc(i)}</li>`).join('')}</ol>` : '<p class="muted">Inga steg.</p>'}</section></div>` : `<p class="muted">Receptet saknar ingredienser och steg än. Tryck på <b>Ändra</b> för att fylla i.</p>`}</div>
-    <footer class="sh-f"><button class="danger" id="rd">${icon('trash')}<span>Ta bort</span></button><span class="sp"></span><button class="ghost" id="re">${icon('edit')}Ändra</button><button class="primary" data-close>Klar</button></footer></div>`, 'wide');
-  $('#re').onclick = () => recipeDlg(r);
-  $('#rd').onclick = async () => { if (confirm(`Ta bort receptet ”${r.title}”?`)) { closeDlg(); await store.remove('recipes', r.id); toast('Receptet togs bort'); } };
+  let cookMode = false;
+  let scale = 1; // 0.5 (2 port), 1 (4 port), 1.5 (6 port)
+  const doneIng = new Set(), doneStep = new Set();
+
+  const paint = () => {
+    const ings = ingr(r), stps = stepsOf(r);
+    const d = openDlg(`<div class="sheet recipe-v ${cookMode ? 'cook-mode' : ''}">${cookMode ? '' : imgOr(r, 'rv-img')}<button class="round floating" data-close aria-label="Stäng">${icon('x')}</button>
+      <div class="sh-b">
+        <div class="rv-head">
+          <h2 id="dlg-title">${esc(r.title)}</h2>
+          <div class="rv-tools">
+            <div class="k-seg" role="group" aria-label="Portioner">
+              ${[[0.5, '2 port'], [1, '4 port'], [1.5, '6 port']].map(([f, lab]) => `<button type="button" class="k-seg-b ${scale === f ? 'on' : ''}" data-rscale="${f}">${lab}</button>`).join('')}
+            </div>
+            <button type="button" class="pill ${cookMode ? 'k-acc' : ''}" id="rcook">👨‍🍳 ${cookMode ? 'Normal vy' : 'Matlagningsläge'}</button>
+          </div>
+        </div>
+        ${ings.length || stps.length ? `<div class="rv-cols">
+          <section><h3>Ingredienser${cookMode ? ' <small class="muted">(tryck för att bocka av)</small>' : ''}</h3>
+            ${ings.length ? `<ul class="ing">${ings.map((i, idx) => `<li class="${doneIng.has(idx) ? 'checked' : ''}" data-ring="${idx}" role="button" tabindex="0">${esc(scaleIngredient(i, scale))}</li>`).join('')}</ul>` : '<p class="muted">Inga ingredienser.</p>'}
+          </section>
+          <section><h3>Gör så här${cookMode ? ' <small class="muted">(tryck på klart steg)</small>' : ''}</h3>
+            ${stps.length ? `<ol class="steps">${stps.map((i, idx) => `<li class="${doneStep.has(idx) ? 'checked' : ''}" data-rstep="${idx}" role="button" tabindex="0">${esc(i)}</li>`).join('')}</ol>` : '<p class="muted">Inga steg.</p>'}
+          </section>
+        </div>` : `<p class="muted">Receptet saknar ingredienser och steg än. Tryck på <b>Ändra</b> för att fylla i.</p>`}
+      </div>
+      <footer class="sh-f">
+        <button class="danger" id="rd">${icon('trash')}<span>Ta bort</span></button>
+        ${ings.length ? `<button class="ghost" id="rshop">${icon('cart')}<span>Till Inköp</span></button>` : ''}
+        <span class="sp"></span>
+        <button class="ghost" id="re">${icon('edit')}Ändra</button>
+        <button class="primary" data-close>Klar</button>
+      </footer></div>`, 'wide', false);
+
+    $('#rcook', d).onclick = () => { cookMode = !cookMode; paint(); };
+    d.querySelectorAll('[data-rscale]').forEach(b => b.onclick = () => { scale = Number(b.dataset.rscale) || 1; paint(); });
+    d.querySelectorAll('[data-ring]').forEach(li => li.onclick = () => { const i = +li.dataset.ring; doneIng.has(i) ? doneIng.delete(i) : doneIng.add(i); li.classList.toggle('checked', doneIng.has(i)); buzz(6); });
+    d.querySelectorAll('[data-rstep]').forEach(li => li.onclick = () => { const i = +li.dataset.rstep; doneStep.has(i) ? doneStep.delete(i) : doneStep.add(i); li.classList.toggle('checked', doneStep.has(i)); buzz(6); });
+    if ($('#rshop', d)) $('#rshop', d).onclick = async () => {
+      const scaled = ings.map(i => scaleIngredient(i, scale));
+      const added = await hlAddShoppingItems(scaled, r.title);
+      toast(added ? `${added} ${added === 1 ? 'vara' : 'varor'} lades i Inköp ✓` : 'Allt finns redan i Inköp');
+    };
+    $('#re', d).onclick = () => recipeDlg(r);
+    $('#rd', d).onclick = async () => { if (confirm(`Ta bort receptet ”${r.title}”?`)) { closeDlg(); await store.remove('recipes', r.id); toast('Receptet togs bort'); } };
+  };
+  paint();
+}
+
+// ---------- 1-Tap AI & Kalender-smart veckomeny (Matsedel)
+function planWeekDlg() {
+  const days = weekDates().map(iso);
+  const eventsByDay = Object.fromEntries(days.map(d => [d, eventsOn(d)]));
+  const existingPlan = Object.fromEntries(days.map(d => { const m = mealFor(d); return [d, m && recipe(m.recipe_id) ? recipe(m.recipe_id) : null]; }).filter(([, r]) => r));
+  let seedOffset = 0, aiBusy = false, aiInfo = '';
+  let plan = buildWeeklyMenu({ weekDays: days, eventsByDay, existingPlan, recipes: S.data.recipes || [], seedOffset });
+
+  const paint = () => {
+    const openCount = plan.filter(x => !x.keepExisting).length;
+    const d = openDlg(`<div class="sheet">${hdr('✨ Planera veckans matsedel')}
+      <div class="sh-b">
+        <p class="muted small" style="margin:0 0 12px">Tar hänsyn till kvällsaktiviteter i <b>Kalender</b> (⚡ snabb middag under 20 min på fulla kvällar) och väljer rätter som delar ingredienser för mindre matsvinn.</p>
+        ${aiInfo ? `<p class="muted small" style="padding:8px 11px;border-radius:11px;background:var(--bg2);margin:0 0 12px">${esc(aiInfo)}</p>` : ''}
+        <div class="k-plan-list">
+          ${plan.map((item, i) => `<div class="k-plan-row ${item.keepExisting ? 'kept' : ''}">
+            <div class="k-plan-day">
+              <b>${DAYS[i].slice(0, 3)} ${item.day.slice(8)}/${Number(item.day.slice(5, 7))}</b>
+              ${item.busy ? '<span class="k-tag warn">⚡ Snabb kväll</span>' : ''}
+            </div>
+            <div class="k-plan-meal">
+              <strong>${esc(item.meal.title)}</strong>
+              <div class="muted small">${item.keepExisting ? 'Redan inlagd (behålls)' : `${item.meal.minutes || 20} min${item.meal.fromLibrary ? ' · Eget recept' : ' · Nytt hälsorecept'}${item.sharedCount ? ` · Delar ${item.sharedCount} råvaror` : ''}`}</div>
+            </div>
+          </div>`).join('')}
+        </div>
+      </div>
+      <footer class="sh-f">
+        <button type="button" class="ghost" id="pw-shuf">🔄 Slumpa om</button>
+        <button type="button" class="ghost" id="pw-ai" ${aiBusy ? 'disabled' : ''}>${aiBusy ? 'Tänker…' : '✨ AI-förslag'}</button>
+        <span class="sp"></span>
+        <button type="button" class="primary" id="pw-apply" ${openCount ? '' : 'disabled'}>Fyll ${openCount} dagar + Inköp</button>
+      </footer></div>`, 'wide', false);
+
+    $('#pw-shuf', d).onclick = () => {
+      seedOffset++; aiInfo = '';
+      plan = buildWeeklyMenu({ weekDays: days, eventsByDay, existingPlan, recipes: S.data.recipes || [], seedOffset });
+      paint();
+    };
+    $('#pw-ai', d).onclick = async () => {
+      const token = await store.getAccessToken?.();
+      if (!token) { aiInfo = 'Inbyggd smart meny används (kräver inloggad session + GEMINI_API_KEY på Workern för live Gemini AI).'; return paint(); }
+      aiBusy = true; paint();
+      try {
+        const res = await fetch('/api/kitchen/ai', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body: JSON.stringify({
+            mode: 'week_plan',
+            openDays: plan.filter(x => !x.keepExisting).map(x => ({ day: x.day, busyEvening: x.busy })),
+            existingRecipes: (S.data.recipes || []).map(r => r.title).slice(0, 20),
+          }),
+        });
+        const j = await res.json().catch(() => ({}));
+        if (j.status === 'unconfigured') { aiInfo = 'Använder inbyggd smart menyplanerare. Lägg till GEMINI_API_KEY på Cloudflare Worker för live Gemini AI.'; }
+        else if (res.ok && j.meals?.length) {
+          const byDay = new Map(j.meals.map(m => [m.day, m]));
+          plan = plan.map(x => (!x.keepExisting && byDay.has(x.day) ? { ...x, meal: { ...byDay.get(x.day), fromLibrary: false, recipeId: null } } : x));
+          aiInfo = '✨ Skräddarsydd veckomeny från Gemini AI!';
+        } else { aiInfo = 'Kunde inte nå AI-planeraren just nu — behåller smart förslag.'; }
+      } catch { aiInfo = 'AI-planeraren ej nåbar offline.'; }
+      finally { aiBusy = false; paint(); }
+    };
+    $('#pw-apply', d).onclick = async () => {
+      const btn = $('#pw-apply', d); btn.disabled = true; btn.textContent = 'Sparar…';
+      try {
+        const addedRecipes = [];
+        for (const item of plan) {
+          if (item.keepExisting) continue;
+          await hlPlanMeal(item.day, item.meal);
+          addedRecipes.push(item.meal);
+        }
+        const merged = collectWeekIngredients(addedRecipes, (S.data.shopping_items || []).filter(x => !x.done), { skipStaples: true });
+        for (const row of merged) {
+          await store.add('shopping_items', { title: row.title, done: false, person: 'gemensamt', source: row.source });
+        }
+        closeDlg();
+        toast(`Matsedel fylld (${addedRecipes.length} dagar) + ${merged.length} varor i Inköp ✓`);
+      } catch (err) { toast('Kunde inte spara: ' + friendly(err), true); btn.disabled = false; }
+    };
+  };
+  paint();
+}
+
+// ---------- Instant Recipe Importer (ICA / Köket / Arla URL, klistrad text eller foto)
+function importRecipeDlg() {
+  let busy = false, errMsg = '';
+  const d = openDlg(`<div class="sheet">${hdr('📥 Importera recept')}
+    <form class="sh-b" id="imp-f" style="display:flex;flex-direction:column;gap:12px">
+      <p class="muted small" style="margin:0">Klistra in en receptlänk (t.ex. ICA.se, Köket.se, Arla) <b>eller</b> klistra in vanlig recepttext — så fylls ingredienser och steg i automatiskt.</p>
+      ${field('Receptlänk (URL)', '<input name="url" type="url" placeholder="https://www.ica.se/recept/..." autocomplete="off">')}
+      ${field('Eller klistra in recepttext', '<textarea name="text" rows="5" placeholder="Rubrik på första raden&#10;Ingredienser:&#10;500 g kyckling&#10;..."></textarea>')}
+      <p class="err" role="alert" id="imp-err">${esc(errMsg)}</p>
+    </form>
+    <footer class="sh-f"><span class="sp"></span><button type="button" class="ghost" data-close>Avbryt</button><button type="submit" form="imp-f" class="primary" id="imp-go">Importera</button></footer></div>`, '', false);
+
+  $('#imp-f', d).onsubmit = async e => {
+    e.preventDefault();
+    if (busy) return;
+    const fd = new FormData(e.target);
+    const url = String(fd.get('url') || '').trim();
+    const text = String(fd.get('text') || '').trim();
+    const errEl = $('#imp-err', d), btn = $('#imp-go', d);
+    if (!url && !text) { errEl.textContent = 'Klistra in en länk eller recepttext först.'; return; }
+    busy = true; btn.disabled = true; btn.textContent = 'Importerar…'; errEl.textContent = '';
+    try {
+      let imported = null;
+      if (url) {
+        const token = await store.getAccessToken?.();
+        if (!token) throw new Error('URL-import kräver inloggning — klistra in texten nedan i stället.');
+        const res = await fetch('/api/kitchen/import', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ url }),
+        });
+        const j = await res.json().catch(() => ({}));
+        if (res.ok && j.status === 'ok' && j.recipe?.title) imported = j.recipe;
+        else throw new Error(j.status === 'no_recipe_found' ? 'Hittade inget strukturerat recept på den sidan — klistra in texten i fältet nedan i stället.' : (j.error || 'Kunde inte hämta receptet från länken.'));
+      } else {
+        imported = parseRecipeText(text);
+        if (!imported?.title) throw new Error('Kunde inte tolka recepttexten.');
+      }
+      closeDlg();
+      // Öppna redigeringsformuläret förifyllt så användaren kan granska & spara
+      recipeDlg({ title: imported.title, image: imported.image || '', ingredients: imported.ingredients || [], steps: imported.steps || [] });
+      toast('Recept inläst — granska och tryck Spara ✓');
+    } catch (err) {
+      errEl.textContent = err?.message || 'Kunde inte importera receptet.';
+      busy = false; btn.disabled = false; btn.textContent = 'Importera';
+    }
+  };
+}
+
+// ---------- "Vad finns hemma?" 15-min middagsräddare
+function fridgeRescueDlg() {
+  let query = '', matches = [], aiBusy = false, info = '';
+  const paint = () => {
+    const d = openDlg(`<div class="sheet">${hdr('🧊 Vad finns hemma?')}
+      <div class="sh-b">
+        <p class="muted small" style="margin:0 0 10px">Skriv 2–5 ingredienser du har i kylen/skafferiet så föreslår vi snabba middagar du kan laga ikväll.</p>
+        <form id="fr-f" style="display:flex;gap:8px;margin-bottom:14px">
+          <input name="q" value="${esc(query)}" placeholder="T.ex. kyckling, broccoli, grädde, pasta…" autocomplete="off" style="flex:1">
+          <button type="submit" class="primary">Hitta</button>
+        </form>
+        ${info ? `<p class="muted small" style="margin:0 0 10px">${esc(info)}</p>` : ''}
+        <div class="k-plan-list">
+          ${matches.map((m, idx) => `<div class="k-plan-row" style="flex-direction:column;align-items:stretch;gap:8px">
+            <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap">
+              <strong>${esc(m.title)}</strong>
+              <span class="k-tag">${m.minutes || 20} min</span>
+            </div>
+            ${m.matched?.length ? `<div class="muted small">Du har: <b>${esc(m.matched.join(', '))}</b>${m.missing?.length ? ` · Saknas: ${esc(m.missing.join(', '))}` : ' · Du har allt! 🎉'}</div>` : ''}
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button type="button" class="pill k-acc" data-fr-save="${idx}">+ Lägg till idag i Matsedel</button>
+              ${m.missing?.length ? `<button type="button" class="pill" data-fr-shop="${idx}">🛒 Saknade till Inköp</button>` : ''}
+            </div>
+          </div>`).join('') || (query ? '<p class="muted">Inga direkta träffar — prova kortare ord som "lax", "ägg", "pasta" eller klicka på AI-kocken.</p>' : '')}
+        </div>
+      </div>
+      <footer class="sh-f">
+        <button type="button" class="ghost" id="fr-ai" ${aiBusy || !query ? 'disabled' : ''}>${aiBusy ? 'Tänker…' : '✨ Fråga AI-kocken'}</button>
+        <span class="sp"></span>
+        <button type="button" class="ghost" data-close>Stäng</button>
+      </footer></div>`, 'wide', false);
+
+    $('#fr-f', d).onsubmit = e => {
+      e.preventDefault();
+      query = String(new FormData(e.target).get('q') || '').trim();
+      info = '';
+      matches = findFridgeMeals(query, S.data.recipes || []);
+      paint();
+    };
+    $('#fr-ai', d).onclick = async () => {
+      const token = await store.getAccessToken?.();
+      if (!token) { info = 'AI-kocken kräver inloggning + GEMINI_API_KEY på Workern.'; return paint(); }
+      aiBusy = true; paint();
+      try {
+        const res = await fetch('/api/kitchen/ai', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ mode: 'fridge', ingredients: query }),
+        });
+        const j = await res.json().catch(() => ({}));
+        if (j.status === 'unconfigured') info = 'Använder inbyggda snabbmatchningar. Lägg till GEMINI_API_KEY på Workern för live Gemini AI.';
+        else if (res.ok && j.meals?.length) { matches = j.meals; info = '✨ Förslag från AI-kocken:'; }
+        else info = 'Kunde inte nå AI-kocken just nu.';
+      } catch { info = 'AI-kocken ej nåbar offline.'; }
+      finally { aiBusy = false; paint(); }
+    };
+    d.querySelectorAll('[data-fr-save]').forEach(b => b.onclick = async () => {
+      const m = matches[+b.dataset.frSave]; if (!m) return;
+      await hlPlanMeal(todayIso(), m);
+      closeDlg();
+      toast(`”${m.title}” tillagd ikväll i Matsedel ✓`);
+    });
+    d.querySelectorAll('[data-fr-shop]').forEach(b => b.onclick = async () => {
+      const m = matches[+b.dataset.frShop]; if (!m?.missing?.length) return;
+      const n = await hlAddShoppingItems(m.missing, m.title);
+      toast(n ? `${n} saknade varor lades i Inköp ✓` : 'Allt finns redan i Inköp');
+    });
+  };
+  paint();
 }
 function pickMeal(date) {
   const cur = mealFor(date)?.recipe_id; const dn = dayName(date).toLowerCase(); const rel = relDay(date);
@@ -1229,6 +1503,7 @@ document.addEventListener('click', async e => {
     setTimeout(() => removeUndo(t, id, label), reduceMotion ? 0 : 160); return; }
   const fl = el.closest('[data-filter]'); if (fl) { const p = fl.dataset.filter; if (S.filter.has(p) && S.filter.size === 1) return toast('Minst en person måste visas'); S.filter.has(p) ? S.filter.delete(p) : S.filter.add(p); return render(false); }
   const vg = el.closest('[data-view-go]'); if (vg) return go(vg.dataset.viewGo);
+  const sm = el.closest('[data-shop-mode]'); if (sm) { localStorage.setItem('fs-shop-mode', sm.dataset.shopMode); return render(false); }
   if (el.closest('#dlg')) return;
   const ro = el.closest('[data-ro]'); if (ro) return roDlg(roIndex.get(ro.dataset.ro));
   const ev = el.closest('[data-ev]'); if (ev) { const x = (S.data.events || []).find(x => x.id === ev.dataset.ev); return x ? eventDlg(x) : toast('Händelsen finns inte längre', true); }
@@ -1242,17 +1517,23 @@ document.addEventListener('click', async e => {
   if (act === 'newEvent') eventDlg({}, a.dataset.date);
   if (act === 'newTodo') todoForm();
   if (act === 'newRecipe') recipeDlg();
+  if (act === 'planWeek') planWeekDlg();
+  if (act === 'importRecipe') importRecipeDlg();
+  if (act === 'fridgeRescue') fridgeRescueDlg();
   if (act === 'pickMeal') pickMeal(a.dataset.date);
   if (act === 'clearDone') { const xs = (S.data.todos || []).filter(x => x.done); removeManyUndo('todos', xs, `${xs.length} klara uppgifter rensades`); }
   if (act === 'clearShop') { const xs = (S.data.shopping_items || []).filter(x => x.done); removeManyUndo('shopping_items', xs, `${xs.length} varor rensades`); }
   if (act === 'mealsToShopping') {
     const ds = weekDates().map(iso); const meals = (S.data.meal_plan || []).filter(m => ds.includes(m.date) && recipe(m.recipe_id));
     if (!meals.length) return toast('Ingen middag planerad den här veckan');
-    const have = new Set((S.data.shopping_items || []).filter(x => !x.done).map(x => x.title.toLowerCase())); let n = 0, total = 0; a.disabled = true;
-    try { for (const m of meals) { const r = recipe(m.recipe_id);
-      for (const i of ingr(r)) { total++; if (!have.has(i.toLowerCase())) { have.add(i.toLowerCase()); n++; await store.add('shopping_items', { title: i, done: false, person: 'gemensamt', source: r.title }); } } } }
-    catch (err) { toast('Kunde inte spara: ' + friendly(err), true); } finally { a.disabled = false; }
-    toast(n ? `${n} ${n === 1 ? 'vara' : 'varor'} lades i inköpslistan ✓` : total ? 'Allt finns redan på listan' : 'Veckans recept saknar ingredienser');
+    const recs = meals.map(m => recipe(m.recipe_id)).filter(Boolean);
+    const merged = collectWeekIngredients(recs, (S.data.shopping_items || []).filter(x => !x.done), { skipStaples: true });
+    if (!merged.length) return toast('Allt (utom basvaror) finns redan på inköpslistan ✓');
+    a.disabled = true;
+    try {
+      for (const row of merged) await store.add('shopping_items', { title: row.title, done: false, person: 'gemensamt', source: row.source });
+      toast(`${merged.length} ${merged.length === 1 ? 'vara' : 'varor'} lades i Inköp (basvaror överhoppade) ✓`);
+    } catch (err) { toast('Kunde inte spara: ' + friendly(err), true); } finally { a.disabled = false; }
   }
 });
 document.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[role=button]')) { e.preventDefault(); e.target.click(); } });

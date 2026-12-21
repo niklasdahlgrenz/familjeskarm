@@ -334,3 +334,122 @@ async function healthCoach(req, env) {
     return J('ai response invalid', 502);
   }
 }
+
+// /api/kitchen/import — importerar recept från URL (JSON-LD Recipe på ICA/Köket/Arla m.fl., fungerar utan AI-nyckel!)
+// eller via valfri Gemini AI för fri text / foto av kokbokssida. Kräver inloggad hushållssession.
+const BLOCKED_NET = /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|0\.|\[::1\]|.*\.local$|.*\.internal$)/i;
+function extractJsonLdRecipe(html) {
+  const scripts = [...String(html || '').matchAll(/<script[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)];
+  const findRec = node => {
+    if (!node || typeof node !== 'object') return null;
+    if (Array.isArray(node)) { for (const x of node) { const r = findRec(x); if (r) return r; } return null; }
+    const t = Array.isArray(node['@type']) ? node['@type'] : [node['@type']];
+    if (t.some(x => typeof x === 'string' && /^recipe$/i.test(x))) return node;
+    if (Array.isArray(node['@graph'])) return findRec(node['@graph']);
+    return null;
+  };
+  for (const m of scripts) {
+    try {
+      const rec = findRec(JSON.parse(m[1].trim()));
+      if (!rec) continue;
+      const title = String(rec.name || '').trim();
+      const ingredients = (Array.isArray(rec.recipeIngredient) ? rec.recipeIngredient : []).map(x => String(x || '').trim()).filter(Boolean);
+      const rawSteps = rec.recipeInstructions;
+      const steps = [];
+      const pushStep = x => {
+        if (!x) return;
+        if (typeof x === 'string') { const s = x.trim(); if (s) steps.push(s); return; }
+        if (Array.isArray(x)) { x.forEach(pushStep); return; }
+        if (x.text) steps.push(String(x.text).trim());
+        else if (Array.isArray(x.itemListElement)) x.itemListElement.forEach(pushStep);
+      };
+      pushStep(rawSteps);
+      const img = typeof rec.image === 'string' ? rec.image : Array.isArray(rec.image) ? (typeof rec.image[0] === 'string' ? rec.image[0] : rec.image[0]?.url || '') : rec.image?.url || '';
+      if (title && (ingredients.length || steps.length)) return { title, ingredients: ingredients.slice(0, 40), steps: steps.slice(0, 25), image: /^https:\/\//i.test(img) ? img : '' };
+    } catch {}
+  }
+  return null;
+}
+
+async function verifyHouseholdAuth(req) {
+  const auth = req.headers.get('Authorization') || '';
+  if (!/^Bearer \S+$/.test(auth)) return false;
+  const chk = await fetch(`${SB_URL}/rest/v1/recipes?select=id&limit=1`, { headers: { apikey: SB_KEY, Authorization: auth }, signal: AbortSignal.timeout(8000) });
+  return chk.ok;
+}
+
+async function kitchenImport(req, env) {
+  if (req.method !== 'POST') return new Response(null, { status: 405, headers: { Allow: 'POST' } });
+  if (!(await verifyHouseholdAuth(req))) return J('unauthorized', 401);
+  let body;
+  try { body = JSON.parse(new TextDecoder().decode(await readCapped(req, 3 * 1024 * 1024))); } catch { return J('invalid json', 400); }
+
+  if (body?.url) {
+    let u;
+    try { u = new URL(String(body.url).trim()); } catch { return J('bad url', 400); }
+    if (u.protocol !== 'https:' || BLOCKED_NET.test(u.hostname)) return J('url not allowed', 403);
+    try {
+      const up = await fetch(u.toString(), { headers: { 'User-Agent': ICS_UA, Accept: 'text/html,application/xhtml+xml' }, signal: AbortSignal.timeout(10000) });
+      if (!up.ok) return J('could not fetch page', 502);
+      const html = new TextDecoder().decode(await readCapped(up, 2 * 1024 * 1024));
+      const rec = extractJsonLdRecipe(html);
+      if (rec) return new Response(JSON.stringify({ status: 'ok', source: 'jsonld', recipe: rec }), { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
+      if (!env.GEMINI_API_KEY) return new Response(JSON.stringify({ status: 'no_recipe_found' }), { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
+      body.text = html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<[^>]+>/g, ' ').replace(/\s+/g, ' ').slice(0, 12000);
+    } catch { return J('could not fetch page', 502); }
+  }
+
+  if (!env.GEMINI_API_KEY) {
+    return new Response(JSON.stringify({ status: 'unconfigured' }), { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
+  }
+  const parts = [{ text: 'Extract a clean Swedish recipe as strict JSON: {"title":"...","ingredients":["..."],"steps":["..."]}. Keep steps concise (3-6 steps).' }];
+  if (body?.text) parts.push({ text: String(body.text).slice(0, 12000) });
+  if (body?.image && /^data:image\/(jpeg|png|webp);base64,/i.test(body.image)) {
+    const [meta, b64] = body.image.split(',');
+    parts.push({ inlineData: { mimeType: meta.slice(5, meta.indexOf(';')), data: b64 } });
+  }
+  try {
+    const model = env.GEMINI_MODEL || 'gemini-2.5-flash';
+    const gr = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(env.GEMINI_API_KEY)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig: { responseMimeType: 'application/json', temperature: 0.3 } }),
+      signal: AbortSignal.timeout(25000),
+    });
+    if (!gr.ok) return J('ai upstream error', 502);
+    const gd = await gr.json();
+    const parsed = JSON.parse(gd?.candidates?.[0]?.content?.parts?.[0]?.text || '{}');
+    return new Response(JSON.stringify({ status: 'ok', source: 'gemini', recipe: { title: String(parsed.title || '').trim(), ingredients: Array.isArray(parsed.ingredients) ? parsed.ingredients : [], steps: Array.isArray(parsed.steps) ? parsed.steps : [], image: '' } }), {
+      status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+    });
+  } catch { return J('ai response invalid', 502); }
+}
+
+async function kitchenAi(req, env) {
+  if (req.method !== 'POST') return new Response(null, { status: 405, headers: { Allow: 'POST' } });
+  if (!(await verifyHouseholdAuth(req))) return J('unauthorized', 401);
+  if (!env.GEMINI_API_KEY) {
+    return new Response(JSON.stringify({ status: 'unconfigured' }), { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
+  }
+  let input;
+  try { input = JSON.parse(new TextDecoder().decode(await readCapped(req, 64 * 1024))); } catch { return J('invalid json', 400); }
+  const mode = input?.mode === 'fridge' ? 'fridge' : 'week_plan';
+  const prompt = mode === 'fridge'
+    ? `You are a practical Swedish home cook. Given these ingredients on hand: "${String(input.ingredients || '')}", suggest 3 fast (15-25 min) healthy Swedish dinners in strict JSON: {"meals":[{"title":"...","minutes":20,"tags":["Snabb"],"ingredients":["..."],"steps":["..."]}]}.`
+    : `You are a practical Swedish family meal planner. Given open days & busy-evening flags, plan healthy Swedish dinners that share ingredients to reduce food waste. Return strict JSON: {"meals":[{"day":"YYYY-MM-DD","title":"...","minutes":20,"tags":["Snabb"],"ingredients":["..."],"steps":["..."]}]}. Input: ${JSON.stringify(input)}`;
+  try {
+    const model = env.GEMINI_MODEL || 'gemini-2.5-flash';
+    const gr = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(env.GEMINI_API_KEY)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { responseMimeType: 'application/json', temperature: 0.7 } }),
+      signal: AbortSignal.timeout(25000),
+    });
+    if (!gr.ok) return J('ai upstream error', 502);
+    const gd = await gr.json();
+    const parsed = JSON.parse(gd?.candidates?.[0]?.content?.parts?.[0]?.text || '{}');
+    return new Response(JSON.stringify({ status: 'ok', meals: Array.isArray(parsed.meals) ? parsed.meals.slice(0, 7) : [] }), {
+      status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+    });
+  } catch { return J('ai response invalid', 502); }
+}
