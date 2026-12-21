@@ -312,7 +312,7 @@ async function healthCoach(req, env) {
   ].join('\n');
 
   try {
-    const model = env.GEMINI_MODEL || 'gemini-2.5-flash';
+    const model = env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
     const gr = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(env.GEMINI_API_KEY)}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -409,7 +409,7 @@ async function kitchenImport(req, env) {
     parts.push({ inlineData: { mimeType: meta.slice(5, meta.indexOf(';')), data: b64 } });
   }
   try {
-    const model = env.GEMINI_MODEL || 'gemini-2.5-flash';
+    const model = env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
     const gr = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(env.GEMINI_API_KEY)}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -438,7 +438,7 @@ async function kitchenAi(req, env) {
     ? `You are a practical Swedish home cook. Given these ingredients on hand: "${String(input.ingredients || '')}", suggest 3 fast (15-25 min) healthy Swedish dinners in strict JSON: {"meals":[{"title":"...","minutes":20,"tags":["Snabb"],"ingredients":["..."],"steps":["..."]}]}.`
     : `You are a practical Swedish family meal planner. Given open days & busy-evening flags, plan healthy Swedish dinners that share ingredients to reduce food waste. Return strict JSON: {"meals":[{"day":"YYYY-MM-DD","title":"...","minutes":20,"tags":["Snabb"],"ingredients":["..."],"steps":["..."]}]}. Input: ${JSON.stringify(input)}`;
   try {
-    const model = env.GEMINI_MODEL || 'gemini-2.5-flash';
+    const model = env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
     const gr = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(env.GEMINI_API_KEY)}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
