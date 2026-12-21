@@ -1,9 +1,12 @@
 // Native Rose & Root experience inside Familjeskärmen:
-// 3 focused tabs (Today, My Plants, Memories), Garden Quests & To-Do with Calendar & Shopping bridges,
-// Seasonal Bloom Terrarium & Milestones, Plant Fika ritual, Before/After Growth Slider, and Ask Ruthy.
+// Warm illustrated botanical journal aesthetic (Fraunces editorial serif, arched windowsill hero,
+// warm paper/sage/dusty-rose/honey palette, linen care pinboard, love note) paired with native
+// Supabase sync, Garden To-Do & Quests + Calendar/Shopping bridges, Seasonal Bloom Jar, Plant Fika,
+// Before/After Growth Slider, and Ask Ruthy.
 import './garden.css';
+import windowsillImg from './assets/windowsill.webp';
 import {
-  PLANTS, PERSONALITIES, CARE_TYPES, SEASONS, GARDEN_PROMPTS, MILESTONES,
+  PLANTS, PERSONALITIES, SEASONS, GARDEN_PROMPTS, MILESTONES,
   STOCKHOLM_TODAY, currentSeasonIdx, resolvePlant, plantRecords, nextCheckDate,
   needsSoilCheck, plantMood, seasonalPlantTip, bloomJarSvg, botanicalSvg,
   dayNum, addDaysIso,
@@ -16,6 +19,10 @@ import {
 const fmtDate = d => {
   if (!d) return '';
   try { return new Date(d + 'T12:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }); }
+  catch { return d; }
+};
+const fmtTodayLong = d => {
+  try { return new Date(d + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }); }
   catch { return d; }
 };
 const shortDue = d => {
@@ -38,7 +45,6 @@ export function mountGardenView(host, appStore, { toast, icon, esc, celebrate, o
     tab: 'today', // 'today' | 'plants' | 'memories'
     plantFilter: 'all', // 'all' | 'due' | 'whoopsies' | 'room:<name>'
     search: '',
-    addExpanded: false,
     showDoneTasks: false,
     memPlant: 'all',
     comparePlant: '',
@@ -47,7 +53,7 @@ export function mountGardenView(host, appStore, { toast, icon, esc, celebrate, o
     compareReveal: 50,
     promptOffset: 0,
     promptHiddenDay: '',
-    modal: null, // null | { kind: 'detail'|'care'|'fika'|'fikaDone'|'plantForm'|'storyForm'|'bloom'|'ruthyKey', ... }
+    modal: null, // null | { kind: 'detail'|'care'|'fika'|'plantForm'|'storyForm'|'taskForm'|'bloom', ... }
     ruthyOpen: false,
     ruthyPlantId: '',
     ruthyMsgs: [],
@@ -117,170 +123,185 @@ export function mountGardenView(host, appStore, { toast, icon, esc, celebrate, o
     const activeQuests = season.quests.filter(q => !(g.bloom?.dismissedQuests || []).includes(q.id));
 
     return `<section class="rr-hero">
-      <div>
-        <div class="rr-kicker">${season.symbol} ${season.swedish} · ${season.name} in Sweden</div>
-        <h2>${greeting()}, Mary Rose.</h2>
-        <div class="rr-sub">${season.blurb}</div>
-        <div class="rr-pulse">
-          <div class="rr-stat"><strong>${thriving}</strong><span>Thriving</span></div>
-          <div class="rr-stat"><strong>${duePlants.length}</strong><span>Ready to check</span></div>
-          <div class="rr-stat"><strong>${openTasks.length + whoopsies.length}</strong><span>Open quests</span></div>
+      <div class="rr-hero-copy">
+        <div class="rr-eyebrow">${greeting()}, Mary Rose · ${season.swedish} in Sweden</div>
+        <h1>Good things take a little <em>growing.</em></h1>
+        <p class="rr-hero-lead">${season.blurb}</p>
+        <div class="rr-hero-acts">
+          <button type="button" class="rr-btn rr-pri" data-rr-act="startFika">${fikaDone ? 'Revisit Plant Fika' : fikaToday ? 'Continue Plant Fika' : 'Start Plant Fika'} ↗</button>
+          <button type="button" class="rr-btn" data-rr-act="openAddPlant">+ Welcome a plant</button>
+          <button type="button" class="rr-btn rr-sage" data-rr-tab="plants">Browse all ${all.length}</button>
         </div>
       </div>
-      <button type="button" class="rr-bloom-box" data-rr-act="openBloom" aria-label="Open Seasonal Bloom Jar and milestones">
-        ${bloomJarSvg(pts)}
-        <div>
-          <div class="rr-kicker">Seasonal Bloom Jar</div>
-          <div style="font-size:19px;font-weight:800;margin:2px 0">${pts} care ${pts === 1 ? 'moment' : 'moments'}</div>
-          <div class="rr-sub">${unlockedCount}/${MILESTONES.length} badges unlocked ↗</div>
-        </div>
-      </button>
+      <div class="rr-hero-art">
+        <img src="${esc(windowsillImg)}" alt="A sunny Swedish windowsill lined with leafy potted houseplants">
+      </div>
+    </section>
+
+    <section class="rr-stats" aria-label="Garden overview">
+      <div class="rr-stat">
+        <div class="rr-stat-ico" aria-hidden="true">🌿</div>
+        <div><strong>${thriving}</strong><small>Thriving friends</small></div>
+      </div>
+      <div class="rr-stat">
+        <div class="rr-stat-ico" aria-hidden="true">💧</div>
+        <div><strong>${duePlants.length}</strong><small>Ready to check</small></div>
+      </div>
+      <div class="rr-stat">
+        <div class="rr-stat-ico" aria-hidden="true">✿</div>
+        <div><strong>${openTasks.length + whoopsies.length}</strong><small>Open quests</small></div>
+      </div>
+      <div class="rr-stat">
+        <div class="rr-stat-ico" aria-hidden="true">${season.symbol}</div>
+        <div><strong>${season.swedish}</strong><small>Swedish ${season.name.toLowerCase()}</small></div>
+      </div>
     </section>
 
     <section class="rr-fika">
-      <div class="rr-fika-left">
-        <div class="rr-fika-ico" aria-hidden="true">☕</div>
-        <div>
-          <div style="font-weight:750;font-size:16px">${fikaDone ? 'Plant Fika complete — lovely work!' : 'Your coffee. Their company.'}</div>
-          <div class="rr-sub">${fikaDone ? 'Your 3-plant morning round is done for today.' : 'Take two calm minutes to visit 3 leafy friends at your own pace.'}</div>
-        </div>
+      <div class="rr-fika-stamp" aria-hidden="true">☕</div>
+      <div class="rr-fika-copy">
+        <div class="rr-fika-lbl">A two-minute morning ritual</div>
+        <h2>${fikaDone ? 'Plant Fika complete — lovely work.' : 'Your coffee. Their company.'}</h2>
+        <p>${fikaDone ? 'Your 3-plant round is tucked away for today. Come back anytime for a quiet hello.' : 'Take two calm minutes with your mug to visit three leafy friends, check their soil, and notice something small.'}</p>
       </div>
-      <button type="button" class="rr-btn rr-ter" data-rr-act="startFika">${fikaDone ? 'Revisit Fika' : fikaToday ? 'Continue Fika' : 'Start Plant Fika'} ↗</button>
+      <div class="rr-fika-acts">
+        <button type="button" class="rr-btn rr-pri" data-rr-act="startFika">${fikaDone ? 'Revisit Fika' : fikaToday ? 'Continue Fika' : 'Start a little fika'} ↗</button>
+      </div>
     </section>
 
-    <div class="rr-grid rr-g2">
-      <section class="rr-card">
-        <div class="rr-card-h">
-          <div><h3>Garden To-Do &amp; Quests</h3><div class="rr-sub">Plan repotting, cuttings, supplies &amp; seasonal rhythms</div></div>
-          <button type="button" class="rr-btn sm" data-rr-act="toggleAddExtra">${ui.addExpanded ? 'Less options' : '+ Date / Repeat / Supply'}</button>
-        </div>
-
-        <form data-rr-form="addTask">
-          <div class="rr-addbar">
-            <input class="rr-in" name="title" placeholder="e.g. Repot Mona, wipe Rubber plant leaves…" required maxlength="140" autocomplete="off">
-            <select class="rr-sel" name="plantId" aria-label="Link to plant">
-              <option value="">Any plant</option>
-              ${all.map(p => `<option value="${esc(p.id)}">${esc(p.nickname || p.name)}</option>`).join('')}
-            </select>
-            <button type="submit" class="rr-btn rr-pri">+ Add</button>
-          </div>
-          ${ui.addExpanded ? `<div class="rr-add-extra">
-            <input class="rr-in" type="date" name="dueDate" value="${t}" aria-label="Due date">
-            <select class="rr-sel" name="recurrence" aria-label="Repeat">
-              <option value="none">One-time</option>
-              <option value="weekly">Every week</option>
-              <option value="biweekly">Every 2 weeks</option>
-              <option value="monthly">Every month</option>
-              <option value="seasonal">Every season</option>
-            </select>
-            <input class="rr-in" name="supply" placeholder="Supply to buy (optional)" maxlength="80" style="flex:1;min-width:150px">
-            <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:650;cursor:pointer">
-              <input type="checkbox" name="showOnCalendar" checked style="width:16px;height:16px;accent-color:var(--rr-sage)"> Show on Family Calendar
-            </label>
-          </div>` : ''}
-        </form>
-
-        <div class="rr-list">
-          ${whoopsies.map(l => {
-            const p = resolvePlant(g, g.plants.find(x => x.id === l.plantId));
-            if (!p) return '';
-            return `<div class="rr-row whoopsie">
-              <div class="rr-row-main">
-                <div class="rr-thumb">${picture(p)}</div>
-                <div style="min-width:0">
-                  <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-                    <span class="rr-tag warn">🩹 Rescue mission</span>
-                    <strong>${esc(p.nickname || p.name)}</strong>
-                  </div>
-                  <div class="rr-sub">${esc(l.note)}${l.reminder?.date ? ` · Follow up ${shortDue(l.reminder.date)}` : ''}</div>
-                </div>
-              </div>
-              <div class="rr-row-acts">
-                <button type="button" class="rr-btn sm" data-rr-ruthy="${esc(p.id)}">❧ Ask Ruthy</button>
-                <button type="button" class="rr-btn sm rr-pri" data-rr-resolve="${esc(l.id)}">All better ✓</button>
-              </div>
-            </div>`;
-          }).join('')}
-
-          ${openTasks.map(task => {
-            const pName = plantName(g, task.plantId);
-            const late = task.dueDate && task.dueDate < t;
-            return `<div class="rr-row">
-              <div class="rr-row-main">
-                <button type="button" class="rr-chk" data-rr-toggle-task="${esc(task.id)}" aria-label="Complete ${esc(task.title)}">${icon('check')}</button>
-                <div style="min-width:0">
-                  <div style="font-weight:650">${esc(task.title)}</div>
-                  <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:3px">
-                    ${pName ? `<span class="rr-tag ok">🌿 ${esc(pName)}</span>` : ''}
-                    ${task.dueDate ? `<span class="rr-tag ${late ? 'warn' : ''}">📅 ${esc(shortDue(task.dueDate))}${late ? ' · overdue' : ''}</span>` : ''}
-                    ${task.recurrence && task.recurrence !== 'none' ? `<span class="rr-tag">↻ ${esc(task.recurrence)}</span>` : ''}
-                    ${task.showOnCalendar ? '<span class="rr-tag ok">On family schedule</span>' : ''}
-                  </div>
-                </div>
-              </div>
-              <div class="rr-row-acts">
-                ${task.supply ? `<button type="button" class="rr-btn sm" data-rr-shop="${esc(task.supply)}" title="Add to Familjeskärmen Shopping List">🛒 + ${esc(task.supply)}</button>` : ''}
-                <button type="button" class="rr-btn sm" data-rr-del-task="${esc(task.id)}" aria-label="Remove task">${icon('x')}</button>
-              </div>
-            </div>`;
-          }).join('')}
-
-          ${!openTasks.length && !whoopsies.length ? '<div class="rr-sub" style="padding:8px 2px">No custom tasks right now—pick a seasonal quest below or add your own above!</div>' : ''}
-        </div>
-
-        ${doneTasks.length ? `<div style="margin-top:12px">
-          <button type="button" class="rr-btn sm" data-rr-act="toggleDoneTasks">${ui.showDoneTasks ? 'Hide' : 'Show'} completed (${doneTasks.length})</button>
-          ${ui.showDoneTasks ? `<div class="rr-list" style="margin-top:8px">${doneTasks.slice(0, 8).map(task => `<div class="rr-row done">
-            <div class="rr-row-main">
-              <button type="button" class="rr-chk on" data-rr-toggle-task="${esc(task.id)}" aria-label="Reopen ${esc(task.title)}">${icon('check')}</button>
-              <span style="text-decoration:line-through">${esc(task.title)}</span>
-            </div>
-            <button type="button" class="rr-btn sm" data-rr-del-task="${esc(task.id)}" aria-label="Delete">${icon('x')}</button>
-          </div>`).join('')}</div>` : ''}
-        </div>` : ''}
-      </section>
-
-      <div class="rr-grid" style="align-content:start">
+    <div class="rr-journal-grid">
+      <div class="rr-col">
         <section class="rr-card">
           <div class="rr-card-h">
-            <div><h3>Ready for a Soil Check (${duePlants.length})</h3><div class="rr-sub">Feel the soil first—tap watered or still damp</div></div>
-            ${duePlants.length > 5 ? `<button type="button" class="rr-btn sm" data-rr-tab="plants">See all ↗</button>` : ''}
+            <div>
+              <h3>Garden quests &amp; to-do</h3>
+              <div class="rr-sub">Repotting, cuttings, supplies &amp; gentle seasonal rhythms</div>
+            </div>
+            <button type="button" class="rr-btn rr-sage sm" data-rr-act="openTaskModal">+ Plan task</button>
           </div>
+
+          <form class="rr-quickbar" data-rr-form="addTask">
+            <input class="rr-in" name="title" placeholder="Jot a quick plant task, e.g. Repot Mona or wipe leaves…" required maxlength="140" autocomplete="off">
+            <button type="submit" class="rr-btn rr-pri sm">+ Add</button>
+          </form>
+
           <div class="rr-list">
-            ${duePlants.slice(0, 6).map(p => `<div class="rr-row">
-              <div class="rr-row-main" style="cursor:pointer" data-rr-detail="${esc(p.id)}">
-                <div class="rr-thumb">${picture(p)}</div>
-                <div style="min-width:0">
-                  <strong>${esc(p.nickname || p.name)}</strong>
-                  <div class="rr-sub">${esc(p.location || p.name)}</div>
+            ${whoopsies.map(l => {
+              const p = resolvePlant(g, g.plants.find(x => x.id === l.plantId));
+              if (!p) return '';
+              return `<div class="rr-row whoopsie">
+                <div class="rr-row-main">
+                  <div class="rr-thumb">${picture(p)}</div>
+                  <div style="min-width:0">
+                    <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap">
+                      <span class="rr-tag warn">🩹 Rescue mission</span>
+                      <strong>${esc(p.nickname || p.name)}</strong>
+                    </div>
+                    <div class="rr-sub">${esc(l.note)}${l.reminder?.date ? ` · Follow up ${shortDue(l.reminder.date)}` : ''}</div>
+                  </div>
                 </div>
-              </div>
-              <div class="rr-row-acts">
-                <button type="button" class="rr-btn sm rr-pri" data-rr-quick-water="${esc(p.id)}">💧 Watered</button>
-                <button type="button" class="rr-btn sm" data-rr-quick-damp="${esc(p.id)}" title="Check again in 2 days">Damp +2d</button>
-              </div>
-            </div>`).join('') || '<div class="rr-sub">All leafy friends are happy and checked in today! 🌿</div>'}
+                <div class="rr-row-acts">
+                  <button type="button" class="rr-btn xs" data-rr-ruthy="${esc(p.id)}">❧ Ask Ruthy</button>
+                  <button type="button" class="rr-btn xs rr-pri" data-rr-resolve="${esc(l.id)}">All better ✓</button>
+                </div>
+              </div>`;
+            }).join('')}
+
+            ${openTasks.map(task => {
+              const pName = plantName(g, task.plantId);
+              const late = task.dueDate && task.dueDate < t;
+              return `<div class="rr-row">
+                <div class="rr-row-main">
+                  <button type="button" class="rr-chk" data-rr-toggle-task="${esc(task.id)}" aria-label="Complete ${esc(task.title)}">${icon('check')}</button>
+                  <div style="min-width:0">
+                    <div style="font-weight:550;font-size:14.5px">${esc(task.title)}</div>
+                    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">
+                      ${pName ? `<span class="rr-tag ok">🌿 ${esc(pName)}</span>` : ''}
+                      ${task.dueDate ? `<span class="rr-tag ${late ? 'warn' : ''}">📅 ${esc(shortDue(task.dueDate))}${late ? ' · overdue' : ''}</span>` : ''}
+                      ${task.recurrence && task.recurrence !== 'none' ? `<span class="rr-tag">↻ ${esc(task.recurrence)}</span>` : ''}
+                      ${task.showOnCalendar ? '<span class="rr-tag ok">On family schedule</span>' : ''}
+                    </div>
+                  </div>
+                </div>
+                <div class="rr-row-acts">
+                  ${task.supply ? `<button type="button" class="rr-btn xs rr-sage" data-rr-shop="${esc(task.supply)}" title="Add to Familjeskärmen Shopping List">🛒 + ${esc(task.supply)}</button>` : ''}
+                  <button type="button" class="rr-btn ico" data-rr-del-task="${esc(task.id)}" aria-label="Remove task">${icon('x')}</button>
+                </div>
+              </div>`;
+            }).join('')}
+
+            ${!openTasks.length && !whoopsies.length ? '<div class="rr-sub" style="padding:6px 2px">A quiet day in the garden — jot a note above or pick a seasonal idea below.</div>' : ''}
           </div>
+
+          ${doneTasks.length ? `<div style="margin-top:14px">
+            <button type="button" class="rr-btn xs" data-rr-act="toggleDoneTasks">${ui.showDoneTasks ? 'Hide' : 'Show'} completed (${doneTasks.length})</button>
+            ${ui.showDoneTasks ? `<div class="rr-list" style="margin-top:9px">${doneTasks.slice(0, 8).map(task => `<div class="rr-row done">
+              <div class="rr-row-main">
+                <button type="button" class="rr-chk on" data-rr-toggle-task="${esc(task.id)}" aria-label="Reopen ${esc(task.title)}">${icon('check')}</button>
+                <span style="text-decoration:line-through;font-size:14px">${esc(task.title)}</span>
+              </div>
+              <button type="button" class="rr-btn ico" data-rr-del-task="${esc(task.id)}" aria-label="Delete">${icon('x')}</button>
+            </div>`).join('')}</div>` : ''}
+          </div>` : ''}
         </section>
 
-        ${activeQuests.length ? `<section class="rr-card">
-          <div class="rr-card-h">
-            <div><h3>${season.symbol} ${season.name} Quest Ideas</h3><div class="rr-sub">Tailored for Swedish ${season.name.toLowerCase()}—adopt any in 1 tap</div></div>
+        ${activeQuests.length ? `<section class="rr-postcard">
+          <div class="rr-postcard-h">
+            <div>
+              <div class="rr-eyebrow">${season.symbol} ${season.swedish} POSTCARD</div>
+              <h3>Little ideas for a Swedish ${season.name.toLowerCase()}</h3>
+            </div>
+            <span class="rr-ornament" aria-hidden="true">✿</span>
           </div>
           <div class="rr-list">
             ${activeQuests.map(q => `<div class="rr-row">
               <div style="min-width:0">
-                <div style="font-weight:650;font-size:13.5px">${esc(q.title)}</div>
-                ${q.supply ? `<div class="rr-sub">Suggested supply: ${esc(q.supply)}</div>` : ''}
+                <div style="font-weight:550;font-size:14px">${esc(q.title)}</div>
+                ${q.supply ? `<div class="rr-sub" style="font-size:12px">Handy supply: ${esc(q.supply)}</div>` : ''}
               </div>
               <div class="rr-row-acts">
-                <button type="button" class="rr-btn sm rr-pri" data-rr-adopt-quest="${esc(q.id)}">+ Add</button>
-                <button type="button" class="rr-btn sm" data-rr-dismiss-quest="${esc(q.id)}" aria-label="Dismiss">${icon('x')}</button>
+                <button type="button" class="rr-btn xs rr-pri" data-rr-adopt-quest="${esc(q.id)}">+ Add</button>
+                <button type="button" class="rr-btn ico" data-rr-dismiss-quest="${esc(q.id)}" aria-label="Dismiss">${icon('x')}</button>
               </div>
             </div>`).join('')}
           </div>
         </section>` : ''}
       </div>
+
+      <aside class="rr-col">
+        <section class="rr-pinboard">
+          <h3>A little care today</h3>
+          <div class="rr-pin-date">${fmtTodayLong(t)}</div>
+          ${duePlants.slice(0, 6).map(p => `<div class="rr-care-item">
+            <div class="rr-care-art" data-rr-detail="${esc(p.id)}">${picture(p)}</div>
+            <div class="rr-care-info" data-rr-detail="${esc(p.id)}">
+              <b>${esc(p.nickname || p.name)}</b>
+              <small>${esc(p.location || p.name)}</small>
+            </div>
+            <div class="rr-care-btns">
+              <button type="button" class="rr-dot-btn water" data-rr-quick-water="${esc(p.id)}" title="Watered today" aria-label="Watered ${esc(p.nickname || p.name)}">💧</button>
+              <button type="button" class="rr-dot-btn" data-rr-quick-damp="${esc(p.id)}" title="Still damp — check in 2 days" aria-label="Still damp ${esc(p.nickname || p.name)}">✋</button>
+            </div>
+          </div>`).join('') || '<div class="rr-sub" style="padding:6px 0">Everyone’s soil feels happy today. Enjoy the quiet! 🌿</div>'}
+          ${duePlants.length > 6 ? `<button type="button" class="rr-btn rr-sage sm" data-rr-tab="plants" style="width:100%;margin-top:12px">See all ${duePlants.length} ready plants ↗</button>` : ''}
+          <p class="rr-care-whisper">A reminder to feel the soil, not a rule to water.</p>
+        </section>
+
+        <button type="button" class="rr-bloom-card" data-rr-act="openBloom" aria-label="Open Seasonal Bloom Jar and milestones">
+          ${bloomJarSvg(pts)}
+          <div>
+            <div class="rr-eyebrow">${season.name} Bloom Jar</div>
+            <div class="rr-bloom-num">${pts} joyful ${pts === 1 ? 'moment' : 'moments'}</div>
+            <div class="rr-sub" style="font-size:12.5px">${unlockedCount}/${MILESTONES.length} garden badges ↗</div>
+          </div>
+        </button>
+
+        <div class="rr-love-note">
+          <span aria-hidden="true">♡</span>
+          <p>“To plant a little hope and watch it grow.”</p>
+          <small>FOR MARY ROSE, WITH LOVE</small>
+        </div>
+      </aside>
     </div>`;
   }
 
@@ -298,21 +319,28 @@ export function mountGardenView(host, appStore, { toast, icon, esc, celebrate, o
       return true;
     });
 
-    return `<section class="rr-card" style="padding:14px 18px">
-      <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between">
-        <div class="rr-pills">
-          <button type="button" class="rr-pill-btn ${ui.plantFilter === 'all' ? 'on' : ''}" data-rr-pfilter="all">All (${all.length})</button>
-          <button type="button" class="rr-pill-btn ${ui.plantFilter === 'due' ? 'on' : ''}" data-rr-pfilter="due">💧 Needs check</button>
-          <button type="button" class="rr-pill-btn ${ui.plantFilter === 'whoopsies' ? 'on' : ''}" data-rr-pfilter="whoopsies">🩹 Whoopsies</button>
-          ${rooms.map(r => `<button type="button" class="rr-pill-btn ${ui.plantFilter === 'room:' + r ? 'on' : ''}" data-rr-pfilter="room:${esc(r)}">📍 ${esc(r)}</button>`).join('')}
-        </div>
-        <input class="rr-in" type="search" placeholder="Find a leafy friend…" value="${esc(ui.search)}" data-rr-search style="width:220px;max-width:100%">
+    return `<div class="rr-page-head">
+      <div>
+        <div class="rr-eyebrow">BOTANICAL COLLECTION</div>
+        <h1>Your leafy family</h1>
       </div>
-    </section>
+      <button type="button" class="rr-btn rr-pri" data-rr-act="openAddPlant">+ Welcome a new plant</button>
+    </div>
+
+    <div class="rr-toolbar">
+      <div class="rr-pills">
+        <button type="button" class="rr-pill-btn ${ui.plantFilter === 'all' ? 'on' : ''}" data-rr-pfilter="all">All (${all.length})</button>
+        <button type="button" class="rr-pill-btn ${ui.plantFilter === 'due' ? 'on' : ''}" data-rr-pfilter="due">💧 Needs check</button>
+        <button type="button" class="rr-pill-btn ${ui.plantFilter === 'whoopsies' ? 'on' : ''}" data-rr-pfilter="whoopsies">🩹 Whoopsies</button>
+        ${rooms.map(r => `<button type="button" class="rr-pill-btn ${ui.plantFilter === 'room:' + r ? 'on' : ''}" data-rr-pfilter="room:${esc(r)}">📍 ${esc(r)}</button>`).join('')}
+      </div>
+      <input class="rr-in rr-search" type="search" placeholder="Find a leafy friend…" value="${esc(ui.search)}" data-rr-search>
+    </div>
 
     <div class="rr-plants">
       ${shown.map(p => {
         const mood = plantMood(g, p, t);
+        const isDue = mood.tone === 'due' || mood.tone === 'warn';
         return `<article class="rr-pcard">
           <button type="button" class="rr-pcard-open" data-rr-detail="${esc(p.id)}">
             <div class="rr-pcard-art">
@@ -321,15 +349,20 @@ export function mountGardenView(host, appStore, { toast, icon, esc, celebrate, o
             </div>
             <div class="rr-pcard-body">
               <h4>${esc(p.nickname || p.name)}</h4>
-              <div class="rr-sub">${esc(p.nickname ? p.name : p.latin)}${p.location ? ` · ${esc(p.location)}` : ''}</div>
+              <div class="rr-pcard-latin">${esc(p.nickname ? p.name : p.latin)}</div>
+              ${p.location ? `<div class="rr-pcard-loc">${esc(p.location)}</div>` : ''}
             </div>
           </button>
           <div class="rr-pcard-foot">
-            <button type="button" class="rr-btn sm ${mood.tone === 'due' ? 'rr-pri' : ''}" data-rr-open-care="${esc(p.id)}">💧 Care</button>
-            <button type="button" class="rr-btn sm" data-rr-ruthy="${esc(p.id)}">❧ Ruthy</button>
+            <button type="button" class="rr-btn sm rr-care-pill ${isDue ? 'rr-honey' : 'rr-sage'}" data-rr-open-care="${esc(p.id)}">💧 ${isDue ? 'Check soil' : 'Log care'}</button>
+            <button type="button" class="rr-btn ico" data-rr-ruthy="${esc(p.id)}" title="Ask Ruthy about ${esc(p.nickname || p.name)}" aria-label="Ask Ruthy about ${esc(p.nickname || p.name)}">❧</button>
           </div>
         </article>`;
-      }).join('') || '<div class="rr-card"><div class="rr-sub">No leafy friends match that filter.</div></div>'}
+      }).join('') || `<div class="rr-empty" style="grid-column:1/-1">
+        <div class="rr-empty-mark">❧</div>
+        <h4>No leafy friends match that filter</h4>
+        <p class="rr-sub">Try clearing the search or welcome a new plant to your windowsill.</p>
+      </div>`}
     </div>`;
   }
 
@@ -354,13 +387,35 @@ export function mountGardenView(host, appStore, { toast, icon, esc, celebrate, o
       .slice()
       .sort((a, b) => b.date.localeCompare(a.date));
 
-    return `<section class="rr-card">
+    return `<div class="rr-page-head">
+      <div>
+        <div class="rr-eyebrow">GROWTH &amp; KEEPSAKES</div>
+        <h1>Little moments worth keeping</h1>
+      </div>
+      <button type="button" class="rr-btn rr-pri" data-rr-act="openStory">📸 Add photo or story</button>
+    </div>
+
+    ${showPrompt ? `<section class="rr-fika">
+      <div class="rr-fika-stamp" aria-hidden="true">✿</div>
+      <div class="rr-fika-copy">
+        <div class="rr-fika-lbl">A little thing to notice</div>
+        <h2>${esc(prompt.question)}</h2>
+        <p>One photo or one quiet sentence is plenty.</p>
+      </div>
+      <div class="rr-fika-acts">
+        <button type="button" class="rr-btn rr-pri sm" data-rr-act="openPromptStory">Keep this moment</button>
+        <button type="button" class="rr-btn sm" data-rr-act="nextPrompt">Another</button>
+        <button type="button" class="rr-btn sm" data-rr-act="hidePrompt">Not today</button>
+      </div>
+    </section>` : ''}
+
+    <section class="rr-card">
       <div class="rr-card-h">
-        <div><h3>Before &amp; After Growth Diary</h3><div class="rr-sub">Snap a photo from the same spot each month and slide to watch them grow</div></div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap">
-          ${plantsWithPhotos.length > 1 ? `<select class="rr-sel" data-rr-bind="comparePlant">${plantsWithPhotos.map(p => `<option value="${esc(p.id)}" ${p.id === cp?.id ? 'selected' : ''}>${esc(p.nickname || p.name)}</option>`).join('')}</select>` : ''}
-          <button type="button" class="rr-btn rr-pri sm" data-rr-act="openStory">📸 Add photo / story</button>
+        <div>
+          <h3>Before &amp; after growth</h3>
+          <div class="rr-sub">Snap a photo from the same spot each month and slide to watch them stretch toward the light</div>
         </div>
+        ${plantsWithPhotos.length > 1 ? `<select class="rr-sel" data-rr-bind="comparePlant">${plantsWithPhotos.map(p => `<option value="${esc(p.id)}" ${p.id === cp?.id ? 'selected' : ''}>${esc(p.nickname || p.name)}</option>`).join('')}</select>` : ''}
       </div>
       ${before && after && cPhotos.length >= 2 ? `
         <div class="rr-compare-frame" id="rrCompareFrame" style="--reveal:${ui.compareReveal}%">
@@ -370,32 +425,21 @@ export function mountGardenView(host, appStore, { toast, icon, esc, celebrate, o
           <span class="rr-clbl now">Now · ${fmtDate(after.date)}</span>
           <span class="rr-compare-line" aria-hidden="true"><b>↔</b></span>
         </div>
-        <div style="max-width:520px;margin:0 auto;text-align:center">
-          <input type="range" id="rrRevealRange" min="0" max="100" value="${ui.compareReveal}" style="width:100%;accent-color:var(--rr-sage)" aria-label="Slide to compare earlier and newer photo">
+        <div style="max-width:540px;margin:0 auto;text-align:center">
+          <input type="range" id="rrRevealRange" min="0" max="100" value="${ui.compareReveal}" style="width:100%;accent-color:var(--rr-green)" aria-label="Slide to compare earlier and newer photo">
           <div class="rr-sub">${daysBetween} days between these moments for <strong>${esc(cp.nickname || cp.name)}</strong></div>
         </div>
-      ` : `<div class="rr-sub">Add 2 photos of any plant to unlock the interactive before-and-after growth slider!</div>`}
+      ` : `<div class="rr-empty">
+        <div class="rr-empty-mark">✿</div>
+        <h4>Watch them grow over the seasons</h4>
+        <p class="rr-sub" style="max-width:420px;margin:0 auto 14px">Add two photos of the same leafy friend to unlock your interactive before-and-after growth slider.</p>
+        <button type="button" class="rr-btn rr-sage sm" data-rr-act="openStory">📸 Add your first photo</button>
+      </div>`}
     </section>
-
-    ${showPrompt ? `<section class="rr-fika">
-      <div class="rr-fika-left">
-        <div class="rr-fika-ico" aria-hidden="true">✿</div>
-        <div>
-          <div class="rr-kicker">A little thing to notice</div>
-          <div style="font-weight:750;font-size:16px">${esc(prompt.question)}</div>
-          <div class="rr-sub">One photo or one sentence is plenty.</div>
-        </div>
-      </div>
-      <div class="rr-row-acts">
-        <button type="button" class="rr-btn rr-pri sm" data-rr-act="openPromptStory">Keep this moment</button>
-        <button type="button" class="rr-btn sm" data-rr-act="nextPrompt">Another</button>
-        <button type="button" class="rr-btn sm" data-rr-act="hidePrompt">Not today</button>
-      </div>
-    </section>` : ''}
 
     <section class="rr-card">
       <div class="rr-card-h">
-        <div><h3>Plant Stories (${entries.length})</h3></div>
+        <div><h3>Plant stories (${entries.length})</h3></div>
         <select class="rr-sel" data-rr-bind="memPlant" aria-label="Filter stories by plant">
           <option value="all">All leafy friends</option>
           ${all.map(p => `<option value="${esc(p.id)}" ${ui.memPlant === p.id ? 'selected' : ''}>${esc(p.nickname || p.name)}</option>`).join('')}
@@ -406,17 +450,21 @@ export function mountGardenView(host, appStore, { toast, icon, esc, celebrate, o
           ${e.photo ? `<img src="${esc(e.photo)}" alt="${esc(e.title)}" loading="lazy">` : ''}
           <div class="rr-story-b">
             <div style="display:flex;justify-content:space-between;gap:6px;align-items:center">
-              <span class="rr-kicker">${esc(plantName(g, e.plantId) || 'Garden')}</span>
+              <span class="rr-eyebrow">${esc(plantName(g, e.plantId) || 'Garden')}</span>
               <span class="rr-tag">${esc(e.tag || 'A little moment')}</span>
             </div>
-            <h4 style="margin:2px 0;font-size:15.5px">${esc(e.title)}</h4>
+            <h4>${esc(e.title)}</h4>
             ${e.text ? `<p class="rr-sub" style="margin:0;white-space:pre-wrap">${esc(e.text)}</p>` : ''}
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-top:auto;padding-top:8px">
-              <span class="rr-sub">${fmtDate(e.date)}</span>
-              <button type="button" class="rr-btn sm rr-dng" data-rr-del-entry="${esc(e.id)}">Delete</button>
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-top:auto;padding-top:10px;border-top:1px solid var(--rr-line)">
+              <span class="rr-sub" style="font-size:12px">${fmtDate(e.date)}</span>
+              <button type="button" class="rr-btn xs rr-dng" data-rr-del-entry="${esc(e.id)}">Remove</button>
             </div>
           </div>
-        </article>`).join('') || '<div class="rr-sub">No stories yet—capture a new leaf, a cutting, or a sunny corner!</div>'}
+        </article>`).join('') || `<div class="rr-empty" style="grid-column:1/-1">
+          <div class="rr-empty-mark">❧</div>
+          <h4>Your garden diary starts here</h4>
+          <p class="rr-sub">Capture a new leaf, a root in water, or a sunny winter afternoon.</p>
+        </div>`}
       </div>
     </section>`;
   }
@@ -427,27 +475,79 @@ export function mountGardenView(host, appStore, { toast, icon, esc, celebrate, o
     const m = ui.modal;
     const t = STOCKHOLM_TODAY();
     const sIdx = currentSeasonIdx(t);
+    const all = g.plants.map(p => resolvePlant(g, p)).filter(Boolean);
+
+    if (m.kind === 'taskForm') {
+      return `<div class="rr-modal-bg" data-rr-modal-bg>
+        <div class="rr-modal" role="dialog" aria-modal="true" aria-label="Plan a garden task">
+          <div class="rr-card-h">
+            <div><div class="rr-eyebrow">GARDEN QUESTS</div><h3>Plan a garden task</h3></div>
+            <button type="button" class="rr-modal-x" data-rr-act="closeModal" aria-label="Close">×</button>
+          </div>
+          <form data-rr-form="addTask" class="rr-list">
+            <div class="rr-fld"><label>What would you like to do?</label>
+              <input class="rr-in" name="title" placeholder="e.g. Repot Mona, give spring feed, wipe dusty leaves…" required maxlength="140">
+            </div>
+            <div class="rr-grid rr-g2">
+              <div class="rr-fld"><label>Leafy friend (optional)</label>
+                <select class="rr-sel" name="plantId">
+                  <option value="">Whole garden</option>
+                  ${all.map(p => `<option value="${esc(p.id)}">${esc(p.nickname || p.name)}</option>`).join('')}
+                </select>
+              </div>
+              <div class="rr-fld"><label>Target date (optional)</label>
+                <input class="rr-in" type="date" name="dueDate" value="${t}">
+              </div>
+            </div>
+            <div class="rr-grid rr-g2">
+              <div class="rr-fld"><label>Repeat rhythm</label>
+                <select class="rr-sel" name="recurrence">
+                  <option value="none">One-time</option>
+                  <option value="weekly">Every week</option>
+                  <option value="biweekly">Every 2 weeks</option>
+                  <option value="monthly">Every month</option>
+                  <option value="seasonal">Every season</option>
+                </select>
+              </div>
+              <div class="rr-fld"><label>Supply to buy (1-tap Shopping List)</label>
+                <input class="rr-in" name="supply" placeholder="e.g. Perlite, terracotta pot, neem oil" maxlength="80">
+              </div>
+            </div>
+            <label style="display:inline-flex;align-items:center;gap:8px;font-size:13.5px;font-weight:550;cursor:pointer;margin:4px 0">
+              <input type="checkbox" name="showOnCalendar" checked style="width:17px;height:17px;accent-color:var(--rr-green)"> Show on Familjeskärmen schedule
+            </label>
+            <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:8px">
+              <button type="button" class="rr-btn" data-rr-act="closeModal">Cancel</button>
+              <button type="submit" class="rr-btn rr-pri">Save garden task 🌿</button>
+            </div>
+          </form>
+        </div>
+      </div>`;
+    }
 
     if (m.kind === 'bloom') {
       const pts = g.bloom?.points || 0;
       const season = SEASONS[sIdx];
       return `<div class="rr-modal-bg" data-rr-modal-bg>
         <div class="rr-modal" role="dialog" aria-modal="true" aria-label="Seasonal Bloom Jar">
-          <div class="rr-card-h"><h3>${season.symbol} ${season.name} Bloom Jar</h3><button type="button" class="rr-btn sm" data-rr-act="closeModal">Close</button></div>
-          <div style="display:flex;align-items:center;gap:18px;margin-bottom:18px">
-            <div style="transform:scale(1.18);margin:6px 10px">${bloomJarSvg(pts)}</div>
+          <div class="rr-card-h">
+            <div><div class="rr-eyebrow">${season.symbol} ${season.swedish.toUpperCase()}</div><h3>${season.name} Bloom Jar</h3></div>
+            <button type="button" class="rr-modal-x" data-rr-act="closeModal" aria-label="Close">×</button>
+          </div>
+          <div style="display:flex;align-items:center;gap:20px;margin-bottom:20px;padding:16px;border-radius:16px;background:var(--rr-white);border:1px solid var(--rr-line)">
+            <div style="transform:scale(1.15);margin:4px 8px">${bloomJarSvg(pts)}</div>
             <div>
-              <div style="font-size:22px;font-weight:800">${pts} joyful moments this season</div>
-              <p class="rr-sub" style="margin:4px 0 0">Every watering, checked-off quest, Plant Fika, and photo memory grows a new leaf or blossom in your jar. No broken streaks—just steady love.</p>
+              <div class="rr-serif" style="font-size:23px">${pts} joyful moments this season</div>
+              <p class="rr-sub" style="margin:5px 0 0">Every watering, checked-off quest, Plant Fika, and photo memory adds a new leaf or blossom. No broken streaks — just gentle rhythm.</p>
             </div>
           </div>
-          <h4 style="margin:0 0 10px">Garden Milestones</h4>
+          <div class="rr-eyebrow" style="margin-bottom:10px">GARDEN MILESTONES</div>
           <div class="rr-badges">
             ${MILESTONES.map(ms => {
               const ok = ms.check(g);
               return `<div class="rr-milestone ${ok ? 'unlocked' : ''}">
                 <span class="rr-milestone-ico">${ms.icon}</span>
-                <div><strong>${esc(ms.title)}</strong><div class="rr-sub">${esc(ms.desc)}</div></div>
+                <div><strong style="font-size:14px">${esc(ms.title)}</strong><div class="rr-sub" style="font-size:12px">${esc(ms.desc)}</div></div>
               </div>`;
             }).join('')}
           </div>
@@ -464,22 +564,22 @@ export function mountGardenView(host, appStore, { toast, icon, esc, celebrate, o
       return `<div class="rr-modal-bg" data-rr-modal-bg>
         <div class="rr-modal" role="dialog" aria-modal="true" aria-label="${esc(p.nickname || p.name)}">
           <div class="rr-card-h">
-            <div style="display:flex;gap:14px;align-items:center">
-              <div class="rr-thumb" style="width:68px;height:68px;border-radius:18px">${picture(p)}</div>
+            <div style="display:flex;gap:16px;align-items:center">
+              <div class="rr-thumb" style="width:74px;height:82px;border-radius:16px">${picture(p)}</div>
               <div>
                 <span class="rr-tag ${mood.tone}">${esc(mood.label)}</span>
-                <h3 style="margin:4px 0 2px;font-size:21px">${esc(p.nickname || p.name)}</h3>
+                <h3 style="margin:5px 0 2px">${esc(p.nickname || p.name)}</h3>
                 <div class="rr-sub"><i>${esc(p.latin)}</i>${p.location ? ` · 📍 ${esc(p.location)}` : ''}${p.acquired ? ` · Home since ${fmtDate(p.acquired)}` : ''}</div>
               </div>
             </div>
-            <button type="button" class="rr-btn sm" data-rr-act="closeModal">Close</button>
+            <button type="button" class="rr-modal-x" data-rr-act="closeModal" aria-label="Close">×</button>
           </div>
-          ${p.personality ? `<div class="rr-sub" style="padding:10px 13px;border-radius:14px;background:var(--rr-sage-soft);margin-bottom:12px">♡ ${esc(p.personality)}</div>` : ''}
-          <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px">
+          ${p.personality ? `<div class="rr-sub" style="padding:12px 15px;border-radius:14px;background:var(--rr-linen);border:1px solid var(--rr-linen-line);margin-bottom:14px;font-style:italic">♡ “${esc(p.personality)}”</div>` : ''}
+          <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px">
             <button type="button" class="rr-btn rr-pri sm" data-rr-open-care="${esc(p.id)}">💧 Log care / whoopsie</button>
-            <button type="button" class="rr-btn sm" data-rr-ruthy="${esc(p.id)}">❧ Ask Ruthy</button>
+            <button type="button" class="rr-btn rr-sage sm" data-rr-ruthy="${esc(p.id)}">❧ Ask Ruthy</button>
             <button type="button" class="rr-btn sm" data-rr-story-for="${esc(p.id)}">📸 Add photo</button>
-            <button type="button" class="rr-btn sm" data-rr-shop="Soil / pot for ${esc(p.nickname || p.name)}">🛒 Add supply to Shop</button>
+            <button type="button" class="rr-btn sm" data-rr-shop="Soil / pot for ${esc(p.nickname || p.name)}">🛒 Add to Shop</button>
             <button type="button" class="rr-btn sm" data-rr-edit-plant="${esc(p.id)}">Edit</button>
           </div>
           <div class="rr-facts">
@@ -488,16 +588,16 @@ export function mountGardenView(host, appStore, { toast, icon, esc, celebrate, o
             <div class="rr-fact"><b>🪴 SOIL</b><p>${esc(p.soil)}</p></div>
             <div class="rr-fact"><b>${SEASONS[sIdx].symbol} THIS ${SEASONS[sIdx].name.toUpperCase()}</b><p>${esc(seasonalPlantTip(p, sIdx))}</p></div>
           </div>
-          ${photos.length >= 2 ? `<button type="button" class="rr-btn sm" data-rr-compare-plant="${esc(p.id)}" style="margin-bottom:12px">↔ Open Before &amp; After photos (${photos.length})</button>` : ''}
-          <h4 style="margin:10px 0 8px">Care History (${history.length})</h4>
-          <div class="rr-list" style="max-height:200px;overflow:auto">
-            ${history.slice(0, 15).map(l => `<div class="rr-row" style="padding:8px 12px">
-              <div><strong>${({ water: '💧 Watered', check: '✋ Still damp', feed: '✨ Fed', repot: '🪴 Repotted', attention: '🩹 Whoopsie' })[l.type] || l.type}</strong> · <span class="rr-sub">${fmtDate(l.date)}</span>${l.note ? `<div class="rr-sub">${esc(l.note)}</div>` : ''}</div>
-              <button type="button" class="rr-btn sm" data-rr-undo-log="${esc(l.id)}">Undo</button>
+          ${photos.length >= 2 ? `<button type="button" class="rr-btn rr-sage sm" data-rr-compare-plant="${esc(p.id)}" style="margin-bottom:14px">↔ Open Before &amp; After photos (${photos.length})</button>` : ''}
+          <div class="rr-eyebrow" style="margin:12px 0 8px">CARE HISTORY (${history.length})</div>
+          <div class="rr-list" style="max-height:190px;overflow:auto">
+            ${history.slice(0, 15).map(l => `<div class="rr-row" style="padding:9px 13px;background:var(--rr-white)">
+              <div><strong style="font-size:13.5px">${({ water: '💧 Watered', check: '✋ Still damp', feed: '✨ Fed', repot: '🪴 Repotted', attention: '🩹 Whoopsie' })[l.type] || l.type}</strong> · <span class="rr-sub" style="font-size:12px">${fmtDate(l.date)}</span>${l.note ? `<div class="rr-sub" style="font-size:12.5px">${esc(l.note)}</div>` : ''}</div>
+              <button type="button" class="rr-btn xs" data-rr-undo-log="${esc(l.id)}">Undo</button>
             </div>`).join('') || '<div class="rr-sub">No care visits logged yet.</div>'}
           </div>
-          <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--line);display:flex;justify-content:flex-end">
-            <button type="button" class="rr-btn sm rr-dng" data-rr-del-plant="${esc(p.id)}">Remove plant</button>
+          <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--rr-line);display:flex;justify-content:flex-end">
+            <button type="button" class="rr-btn xs rr-dng" data-rr-del-plant="${esc(p.id)}">Remove plant</button>
           </div>
         </div>
       </div>`;
@@ -508,8 +608,11 @@ export function mountGardenView(host, appStore, { toast, icon, esc, celebrate, o
       if (!p) return '';
       return `<div class="rr-modal-bg" data-rr-modal-bg>
         <div class="rr-modal" role="dialog" aria-modal="true" aria-label="Log care">
-          <div class="rr-card-h"><h3>Visit ${esc(p.nickname || p.name)}</h3><button type="button" class="rr-btn sm" data-rr-act="closeModal">Cancel</button></div>
-          <p class="rr-sub" style="margin:0 0 12px">${esc(p.water)}</p>
+          <div class="rr-card-h">
+            <div><div class="rr-eyebrow">CARE VISIT</div><h3>Visit ${esc(p.nickname || p.name)}</h3></div>
+            <button type="button" class="rr-modal-x" data-rr-act="closeModal" aria-label="Close">×</button>
+          </div>
+          <p class="rr-sub" style="margin:0 0 14px">${esc(p.water)}</p>
           <form data-rr-form="logCare" data-plant-id="${esc(p.id)}" class="rr-list">
             <div class="rr-fld"><label>What happened?</label>
               <select class="rr-sel" name="type">
@@ -525,7 +628,7 @@ export function mountGardenView(host, appStore, { toast, icon, esc, celebrate, o
               <div class="rr-fld"><label>Follow-up date (for whoopsie)</label><input class="rr-in" type="date" name="followUpDate" value="${addDaysIso(t, 3)}"></div>
             </div>
             <div class="rr-fld"><label>Note (required for whoopsie, optional otherwise)</label><textarea class="rr-ta" name="note" placeholder="A tiny new leaf, or brown tips / leaning stem…"></textarea></div>
-            <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:6px">
+            <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:8px">
               <button type="button" class="rr-btn" data-rr-act="closeModal">Cancel</button>
               <button type="submit" class="rr-btn rr-pri">Save care note ♡</button>
             </div>
@@ -541,12 +644,12 @@ export function mountGardenView(host, appStore, { toast, icon, esc, celebrate, o
       if (!p) {
         return `<div class="rr-modal-bg" data-rr-modal-bg>
           <div class="rr-modal" role="dialog" aria-modal="true" style="text-align:center">
-            <div style="font-size:44px;margin-bottom:6px">☕🌿</div>
-            <div class="rr-kicker">Plant Fika Complete</div>
-            <h3 style="font-size:22px;margin:6px 0">Good company. A little more growing.</h3>
-            <p class="rr-sub">You made time for your leafy friends today—and added fresh blossoms to your Seasonal Bloom Jar.</p>
-            <div style="display:flex;justify-content:center;gap:8px;margin-top:16px">
-              <button type="button" class="rr-btn" data-rr-act="openStory">Keep a memory</button>
+            <div style="font-size:44px;margin-bottom:8px">☕🌿</div>
+            <div class="rr-eyebrow">PLANT FIKA COMPLETE</div>
+            <h3 style="margin:8px 0">Good company. A little more growing.</h3>
+            <p class="rr-sub" style="max-width:400px;margin:0 auto">You made time for your leafy friends today — and added fresh blossoms to your Seasonal Bloom Jar.</p>
+            <div style="display:flex;justify-content:center;gap:10px;margin-top:20px">
+              <button type="button" class="rr-btn rr-sage" data-rr-act="openStory">Keep a memory</button>
               <button type="button" class="rr-btn rr-pri" data-rr-act="closeModal">Back to garden</button>
             </div>
           </div>
@@ -556,15 +659,18 @@ export function mountGardenView(host, appStore, { toast, icon, esc, celebrate, o
       const due = needsSoilCheck(g, p, t);
       return `<div class="rr-modal-bg" data-rr-modal-bg>
         <div class="rr-modal" role="dialog" aria-modal="true" aria-label="Plant Fika">
-          <div class="rr-card-h"><span class="rr-kicker">☕ Plant Fika · ${step} of ${f.ids.length}</span><button type="button" class="rr-btn sm" data-rr-act="closeModal">Pause</button></div>
+          <div class="rr-card-h">
+            <span class="rr-eyebrow">☕ PLANT FIKA · ${step} OF ${f.ids.length}</span>
+            <button type="button" class="rr-modal-x" data-rr-act="closeModal" aria-label="Pause">×</button>
+          </div>
           <div style="display:flex;gap:16px;align-items:center;margin-bottom:14px">
-            <div class="rr-thumb" style="width:76px;height:76px;border-radius:20px">${picture(p)}</div>
+            <div class="rr-thumb" style="width:78px;height:86px;border-radius:18px">${picture(p)}</div>
             <div>
-              <h3 style="margin:0 0 4px;font-size:21px">Hello, ${esc(p.nickname || p.name)}.</h3>
-              <div class="rr-sub">${esc(p.personality || 'A leafy friend, glad to see you.')}</div>
+              <h3 style="margin:0 0 4px">Hello, ${esc(p.nickname || p.name)}.</h3>
+              <div class="rr-sub" style="font-style:italic">${esc(p.personality || 'A leafy friend, glad to see you.')}</div>
             </div>
           </div>
-          <p class="rr-sub" style="padding:10px 13px;border-radius:14px;background:var(--rr-soft);margin:0 0 14px">${due ? esc(p.water) : 'No soil check due yet—simply enjoy a leaf or a quiet moment together.'}</p>
+          <p class="rr-sub" style="padding:12px 15px;border-radius:14px;background:var(--rr-linen);border:1px solid var(--rr-linen-line);margin:0 0 16px">${due ? esc(p.water) : 'No soil check due yet — simply enjoy a leaf or a quiet moment together.'}</p>
           <form data-rr-form="fikaStep" data-plant-id="${esc(p.id)}" class="rr-list">
             <div class="rr-fld"><label>How was your visit?</label>
               <select class="rr-sel" name="visit">
@@ -573,7 +679,7 @@ export function mountGardenView(host, appStore, { toast, icon, esc, celebrate, o
               </select>
             </div>
             <div class="rr-fld"><label>Notice anything lovely? (optional — becomes a memory)</label><input class="rr-in" name="observation" placeholder="A tiny new leaf reaching for the sun…"></div>
-            <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:6px">
+            <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:8px">
               <button type="submit" class="rr-btn rr-pri">${step === f.ids.length ? 'Finish Plant Fika ♡' : 'Save &amp; meet next friend →'}</button>
             </div>
           </form>
@@ -585,8 +691,11 @@ export function mountGardenView(host, appStore, { toast, icon, esc, celebrate, o
       const existing = m.plantId ? g.plants.find(x => x.id === m.plantId) : null;
       const allProfiles = [...PLANTS, ...(g.profiles || [])];
       return `<div class="rr-modal-bg" data-rr-modal-bg>
-        <div class="rr-modal" role="dialog" aria-modal="true" aria-label="${existing ? 'Edit plant' : 'Add plant'}">
-          <div class="rr-card-h"><h3>${existing ? 'Edit plant' : 'Welcome a new plant'}</h3><button type="button" class="rr-btn sm" data-rr-act="closeModal">Cancel</button></div>
+        <div class="rr-modal" role="dialog" aria-modal="true" aria-label="${existing ? 'Edit plant' : 'Welcome a new plant'}">
+          <div class="rr-card-h">
+            <div><div class="rr-eyebrow">YOUR LEAFY FAMILY</div><h3>${existing ? 'Edit plant' : 'Welcome a new plant'}</h3></div>
+            <button type="button" class="rr-modal-x" data-rr-act="closeModal" aria-label="Close">×</button>
+          </div>
           <form data-rr-form="savePlant" data-edit-id="${esc(existing?.id || '')}" class="rr-list">
             <div class="rr-grid rr-g2">
               <div class="rr-fld"><label>Plant species</label>
@@ -603,12 +712,12 @@ export function mountGardenView(host, appStore, { toast, icon, esc, celebrate, o
             </div>
             <div class="rr-grid rr-g2">
               <div class="rr-fld"><label>Came home on (for anniversaries)</label><input class="rr-in" type="date" name="acquired" value="${esc(existing?.acquired || '')}" max="${t}"></div>
-              <div class="rr-fld"><label>Portrait photo (optional)</label><input class="rr-in" type="file" name="photo" accept="image/jpeg,image/png,image/webp" style="padding-top:6px"></div>
+              <div class="rr-fld"><label>Portrait photo (optional)</label><input class="rr-in" type="file" name="photo" accept="image/jpeg,image/png,image/webp" style="padding-top:7px"></div>
             </div>
             <div class="rr-fld"><label>Little personality note</label><input class="rr-in" name="personality" value="${esc(existing?.personality || '')}" placeholder="Happiest with morning light and a little room to grow."></div>
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px">
-              ${getRuthyKey() ? '<button type="button" class="rr-btn sm" data-rr-act="ruthyProfile">❧ Let Ruthy look up species</button>' : '<span></span>'}
-              <div style="display:flex;gap:8px">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px">
+              ${getRuthyKey() ? '<button type="button" class="rr-btn rr-sage sm" data-rr-act="ruthyProfile">❧ Let Ruthy look up species</button>' : '<span></span>'}
+              <div style="display:flex;gap:10px">
                 <button type="button" class="rr-btn" data-rr-act="closeModal">Cancel</button>
                 <button type="submit" class="rr-btn rr-pri">${existing ? 'Save changes' : 'Add to garden 🌿'}</button>
               </div>
@@ -619,10 +728,12 @@ export function mountGardenView(host, appStore, { toast, icon, esc, celebrate, o
     }
 
     if (m.kind === 'storyForm') {
-      const all = g.plants.map(p => resolvePlant(g, p)).filter(Boolean);
       return `<div class="rr-modal-bg" data-rr-modal-bg>
-        <div class="rr-modal" role="dialog" aria-modal="true" aria-label="Add memory">
-          <div class="rr-card-h"><h3>${esc(m.heading || 'Keep a little moment')}</h3><button type="button" class="rr-btn sm" data-rr-act="closeModal">Cancel</button></div>
+        <div class="rr-modal" role="dialog" aria-modal="true" aria-label="Keep a little moment">
+          <div class="rr-card-h">
+            <div><div class="rr-eyebrow">GARDEN DIARY</div><h3>${esc(m.heading || 'Keep a little moment')}</h3></div>
+            <button type="button" class="rr-modal-x" data-rr-act="closeModal" aria-label="Close">×</button>
+          </div>
           <form data-rr-form="saveStory" class="rr-list">
             <div class="rr-grid rr-g2">
               <div class="rr-fld"><label>Leafy friend</label><select class="rr-sel" name="plantId" required>${all.map(p => `<option value="${esc(p.id)}" ${m.plantId === p.id ? 'selected' : ''}>${esc(p.nickname || p.name)}</option>`).join('')}</select></div>
@@ -632,9 +743,9 @@ export function mountGardenView(host, appStore, { toast, icon, esc, celebrate, o
               <div class="rr-fld"><label>Title</label><input class="rr-in" name="title" value="${esc(m.prefillTitle || '')}" placeholder="A tiny new leaf…" required></div>
               <div class="rr-fld"><label>Tag</label><select class="rr-sel" name="tag"><option>A little moment</option><option>New leaf</option><option>First roots</option><option>Bloom</option><option>New arrival</option><option>Recovery</option></select></div>
             </div>
-            <div class="rr-fld"><label>Photo (optional — powers Before &amp; After slider)</label><input class="rr-in" type="file" name="photo" accept="image/jpeg,image/png,image/webp" style="padding-top:6px"></div>
+            <div class="rr-fld"><label>Photo (optional — powers Before &amp; After slider)</label><input class="rr-in" type="file" name="photo" accept="image/jpeg,image/png,image/webp" style="padding-top:7px"></div>
             <div class="rr-fld"><label>Your note</label><textarea class="rr-ta" name="text" placeholder="What made today worth remembering?"></textarea></div>
-            <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:6px">
+            <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:8px">
               <button type="button" class="rr-btn" data-rr-act="closeModal">Cancel</button>
               <button type="submit" class="rr-btn rr-pri">Save memory ♡</button>
             </div>
@@ -657,21 +768,21 @@ export function mountGardenView(host, appStore, { toast, icon, esc, celebrate, o
     return `<div class="rr-drawer-bg" data-rr-drawer-bg>
       <aside class="rr-drawer" role="dialog" aria-modal="true" aria-label="Ask Ruthy">
         <header class="rr-drawer-h">
-          <div><div class="rr-kicker">❧ AI Plant Companion</div><strong style="font-size:17px">Ask Ruthy</strong></div>
-          <div style="display:flex;gap:6px">
-            ${hasKey ? '<button type="button" class="rr-btn sm" data-rr-act="resetRuthyKey">Key</button>' : ''}
-            <button type="button" class="rr-btn sm" data-rr-act="closeRuthy">Close</button>
+          <div><div class="rr-eyebrow">❧ AI PLANT COMPANION</div><strong>Ask Ruthy</strong></div>
+          <div style="display:flex;gap:8px;align-items:center">
+            ${hasKey ? '<button type="button" class="rr-btn xs" data-rr-act="resetRuthyKey">Key</button>' : ''}
+            <button type="button" class="rr-modal-x" data-rr-act="closeRuthy" aria-label="Close">×</button>
           </div>
         </header>
-        ${!hasKey ? `<div style="padding:18px">
-          <h4 style="margin:0 0 6px">Connect Ask Ruthy</h4>
-          <p class="rr-sub" style="margin:0 0 12px">Paste your Rose &amp; Root access key once on this device to unlock AI plant advice &amp; photo diagnosis.</p>
+        ${!hasKey ? `<div style="padding:22px">
+          <h4 class="rr-serif" style="margin:0 0 8px;font-size:22px">Connect Ask Ruthy</h4>
+          <p class="rr-sub" style="margin:0 0 14px">Paste your Rose &amp; Root access key once on this device to unlock AI plant advice &amp; photo diagnosis.</p>
           <form data-rr-form="saveRuthyKey" class="rr-list">
             <input class="rr-in" name="key" type="password" placeholder="Access key (16+ characters)" required>
             <button type="submit" class="rr-btn rr-pri">Connect Ruthy ❧</button>
           </form>
         </div>` : `
-          <div style="padding:10px 16px;border-bottom:1px solid var(--line)">
+          <div style="padding:10px 16px;border-bottom:1px solid var(--rr-line);background:var(--rr-white)">
             <select class="rr-sel" data-rr-bind="ruthyPlantId" style="width:100%" aria-label="Ask about plant">
               <option value="">My whole garden</option>
               ${all.map(p => `<option value="${esc(p.id)}" ${ui.ruthyPlantId === p.id ? 'selected' : ''}>${esc(p.nickname || p.name)}</option>`).join('')}
@@ -679,17 +790,17 @@ export function mountGardenView(host, appStore, { toast, icon, esc, celebrate, o
           </div>
           <div class="rr-chat-log" id="rrChatLog">
             ${ui.ruthyMsgs.length ? ui.ruthyMsgs.map(msg => `<div class="rr-msg ${msg.role}">${esc(msg.content)}</div>`).join('') : `
-              <div class="rr-sub" style="padding:8px 4px">
-                <strong style="color:var(--fg)">Hello, I’m Ruthy ❧</strong><br>
+              <div class="rr-sub" style="padding:10px 4px">
+                <strong class="rr-serif" style="color:var(--rr-ink);font-size:19px">Hello, I’m Ruthy ❧</strong><br>
                 Ask about any plant, yellow leaves, pests, or attach a photo. I already know your garden’s care history.
-                <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:12px">
-                  ${ideas.map(q => `<button type="button" class="rr-btn sm" data-rr-ruthy-q="${esc(q)}">${esc(q)}</button>`).join('')}
+                <div style="display:flex;flex-wrap:wrap;gap:7px;margin-top:14px">
+                  ${ideas.map(q => `<button type="button" class="rr-btn rr-sage xs" data-rr-ruthy-q="${esc(q)}">${esc(q)}</button>`).join('')}
                 </div>
               </div>`}
             ${ui.ruthyBusy ? '<div class="rr-msg assistant">Ruthy is looking at your leaves…</div>' : ''}
           </div>
           <form class="rr-drawer-f" data-rr-form="ruthyAsk">
-            ${ui.ruthyPhoto ? `<div style="display:flex;align-items:center;gap:8px;font-size:12px"><img src="${esc(ui.ruthyPhoto)}" alt="" style="width:36px;height:36px;border-radius:8px;object-fit:cover"><span>${esc(ui.ruthyPhotoName || 'Photo attached')}</span><button type="button" class="rr-btn sm" data-rr-act="clearRuthyPhoto">Remove</button></div>` : ''}
+            ${ui.ruthyPhoto ? `<div style="display:flex;align-items:center;gap:8px;font-size:12px"><img src="${esc(ui.ruthyPhoto)}" alt="" style="width:36px;height:36px;border-radius:8px;object-fit:cover"><span>${esc(ui.ruthyPhotoName || 'Photo attached')}</span><button type="button" class="rr-btn xs" data-rr-act="clearRuthyPhoto">Remove</button></div>` : ''}
             <textarea class="rr-ta" name="message" rows="2" placeholder="Ask about watering, yellow leaves, repotting…" required ${ui.ruthyBusy ? 'disabled' : ''}></textarea>
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
               <label class="rr-btn sm" style="cursor:pointer">📷 Photo<input type="file" id="rrRuthyFile" accept="image/jpeg,image/png,image/webp" hidden></label>
@@ -715,17 +826,23 @@ export function mountGardenView(host, appStore, { toast, icon, esc, celebrate, o
         : renderMemories(g);
 
     host.innerHTML = `<div class="rr-shell">
-      <header class="rr-top">
-        <div class="rr-tabs" role="tablist" aria-label="Rose & Root sections">
-          <button type="button" class="rr-tab ${ui.tab === 'today' ? 'on' : ''}" data-rr-tab="today">Today &amp; Quests ${dueCount ? `<span class="rr-badge due">${dueCount}</span>` : ''}</button>
-          <button type="button" class="rr-tab ${ui.tab === 'plants' ? 'on' : ''}" data-rr-tab="plants">My Plants <span class="rr-badge">${all.length}</span></button>
-          <button type="button" class="rr-tab ${ui.tab === 'memories' ? 'on' : ''}" data-rr-tab="memories">Memories <span class="rr-badge">${(g.entries || []).length}</span></button>
-        </div>
-        <div class="rr-actions">
-          <button type="button" class="rr-btn sm" data-rr-act="openAddPlant">+ Add Plant</button>
-          <button type="button" class="rr-btn rr-pri sm" data-rr-ruthy="">❧ Ask Ruthy</button>
-        </div>
-      </header>
+      <div class="rr-top-wrap">
+        <header class="rr-top">
+          <button type="button" class="rr-brand" data-rr-tab="today" aria-label="Rose and Root home">
+            <span class="rr-brand-ico" aria-hidden="true">❧</span>
+            <span>rose <i>&amp;</i> root</span>
+          </button>
+          <div class="rr-tabs" role="tablist" aria-label="Rose & Root sections">
+            <button type="button" class="rr-tab ${ui.tab === 'today' ? 'on' : ''}" data-rr-tab="today">Today ${dueCount ? `<span class="rr-badge due">${dueCount}</span>` : ''}</button>
+            <button type="button" class="rr-tab ${ui.tab === 'plants' ? 'on' : ''}" data-rr-tab="plants">My Plants <span class="rr-badge">${all.length}</span></button>
+            <button type="button" class="rr-tab ${ui.tab === 'memories' ? 'on' : ''}" data-rr-tab="memories">Memories <span class="rr-badge">${(g.entries || []).length}</span></button>
+          </div>
+          <div class="rr-actions">
+            <button type="button" class="rr-btn sm" data-rr-act="openAddPlant">+ Add plant</button>
+            <button type="button" class="rr-btn rr-pri sm" data-rr-ruthy="">❧ Ask Ruthy</button>
+          </div>
+        </header>
+      </div>
       ${body}
       ${renderModal(g)}
       ${renderRuthyDrawer(g)}
@@ -849,7 +966,7 @@ export function mountGardenView(host, appStore, { toast, icon, esc, celebrate, o
       if (q) {
         const task = await gstore.addTask({ title: q.title, supply: q.supply || '', recurrence: q.recurrence || 'none', questId: q.id });
         celebrateBtn(adoptQ);
-        toast(`Added to your Garden To-Do 🌿`);
+        toast('Added to your Garden Quests 🌿');
         if (task.showOnCalendar && onSyncTaskTodo) await onSyncTaskTodo(task);
         paint();
       }
@@ -893,6 +1010,7 @@ export function mountGardenView(host, appStore, { toast, icon, esc, celebrate, o
     if (act === 'closeModal') { ui.modal = null; return paint(); }
     if (act === 'closeRuthy') { ui.ruthyOpen = false; return paint(); }
     if (act === 'openBloom') { ui.modal = { kind: 'bloom' }; return paint(); }
+    if (act === 'openTaskModal') { ui.modal = { kind: 'taskForm' }; return paint(); }
     if (act === 'openAddPlant') { ui.modal = { kind: 'plantForm', plantId: '' }; return paint(); }
     if (act === 'openStory') { ui.modal = { kind: 'storyForm', plantId: '' }; return paint(); }
     if (act === 'openPromptStory') {
@@ -902,7 +1020,6 @@ export function mountGardenView(host, appStore, { toast, icon, esc, celebrate, o
     }
     if (act === 'nextPrompt') { ui.promptOffset++; return paint(); }
     if (act === 'hidePrompt') { ui.promptHiddenDay = STOCKHOLM_TODAY(); return paint(); }
-    if (act === 'toggleAddExtra') { ui.addExpanded = !ui.addExpanded; return paint(); }
     if (act === 'toggleDoneTasks') { ui.showDoneTasks = !ui.showDoneTasks; return paint(); }
     if (act === 'startFika') {
       const f = await gstore.startFika();
@@ -987,6 +1104,7 @@ export function mountGardenView(host, appStore, { toast, icon, esc, celebrate, o
       });
       if (task.showOnCalendar && onSyncTaskTodo) await onSyncTaskTodo(task);
       celebrateBtn(form.querySelector('button[type="submit"]'));
+      if (ui.modal?.kind === 'taskForm') ui.modal = null;
       toast(showOnCalendar ? 'Task added & synced to Family Calendar 🌿' : 'Task added to Rose & Root 🌿');
       return paint();
     }
