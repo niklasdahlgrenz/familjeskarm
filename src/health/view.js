@@ -1,13 +1,16 @@
 // Native Health (Hälsa) view inside Familjeskärmen:
-// Shared household Daily Pulse (Hubby / Wifey / Together), 7d / 30d / 90d trends,
-// Steps, Sleep, Resting HR, Weight, quick daily check-in, CSV/JSON import,
-// and per-person Android Health Connect webhook setup.
+// Shared household Daily Pulse (Hubby / Wifey / Together), Early Burnout / Cold Detection,
+// 2-Week Habit Experiments (Yes-vs-No metric impact), Health-Aware Matsedel Suggestions
+// (connected to Recept, Matsedel & Inköp + optional Gemini AI), and Android Health Connect sync.
 import './health.css';
 import {
-  PEOPLE, stockholmToday, fmtSleep, fmtSteps, fmtWeight, fmtShortDay,
+  PEOPLE, stockholmToday, addDaysIso, fmtSleep, fmtSteps, fmtWeight, fmtShortDay,
   relTimeAgo, summarizePerson, progressRingSvg, barChartSvg, lineChartSvg,
   parseHealthPayload, parseHealthCsv,
 } from './metrics.js';
+import {
+  detectRecoverySignal, EXPERIMENT_PRESETS, evaluateExperiment, suggestHealthMeals,
+} from './insights.js';
 import { createHealthStore } from './store.js';
 
 const srcBadge = s => {
@@ -17,15 +20,18 @@ const srcBadge = s => {
   return `📱 ${s}`;
 };
 
-export function mountHealthView(host, appStore, { toast, icon, esc, celebrate }) {
+export function mountHealthView(host, appStore, { toast, icon, esc, celebrate, getRecipes, getMealPlan, onPlanMeal, onAddShoppingItems }) {
   const hstore = createHealthStore(appStore);
 
   const ui = {
     who: 'niklas', // 'niklas' | 'sambo' | 'together'
     range: 14, // 7 | 14 | 30 | 90
-    modal: null, // null | { kind: 'log', person, day } | { kind: 'connect', tab: 'android'|'import'|'goals', person }
-    freshTokens: {}, // { niklas: 'fsh_...', sambo: 'fsh_...' } — shown once right after generation
+    modal: null, // null | { kind: 'log'|'connect'|'experiment'|'planMeal', ... }
+    freshTokens: {},
     testing: false,
+    aiBusy: false,
+    aiCoach: {}, // { niklas: { coachNote, meals }, sambo: { ... } }
+    aiUnconfigured: false,
     loaded: false,
   };
 
@@ -52,12 +58,33 @@ export function mountHealthView(host, appStore, { toast, icon, esc, celebrate })
     ? location.origin
     : 'https://familjeskarm.rose-and-root-reminders.workers.dev');
 
+  // Helper to get active meal list (AI override if fetched, else smart built-in engine)
+  function currentMealsFor(state, personKey, sum, recovery) {
+    const base = suggestHealthMeals(sum, recovery, getRecipes?.() || [], getMealPlan?.() || []);
+    const ai = ui.aiCoach[personKey];
+    if (ai?.meals?.length) {
+      return {
+        ...base,
+        aiNote: ai.coachNote || '',
+        fromAi: true,
+        meals: ai.meals.map(m => ({ ...m, fromLibrary: false, recipeId: null })),
+      };
+    }
+    return { ...base, aiNote: '', fromAi: false };
+  }
+
   // ---------- Person Pulse View
   function renderPerson(state, personKey) {
     const meta = PEOPLE[personKey];
     const profile = state.profiles[personKey];
     const rows = state.daily.filter(r => r.person === personKey);
     const sum = summarizePerson(rows, profile, ui.range);
+    const recovery = detectRecoverySignal(rows, profile, sum.today);
+
+    const effectiveStepGoal = Math.round(sum.goals.steps_goal * (recovery.softenGoalFactor || 1));
+    const effectiveStepsPct = sum.todaySteps != null
+      ? Math.min(100, Math.round((sum.todaySteps / Math.max(1, effectiveStepGoal)) * 100))
+      : 0;
 
     const sleepPct = sum.latestSleep?.sleep_min != null
       ? Math.min(100, Math.round((sum.latestSleep.sleep_min / Math.max(1, sum.goals.sleep_goal_min)) * 100))
@@ -82,17 +109,39 @@ export function mountHealthView(host, appStore, { toast, icon, esc, celebrate })
         ? `Webhook ready (…${profile.token_hint}) · awaiting first sync`
         : 'Connect Android Health Connect ↗';
 
+    const recIco = recovery.level === 'recovery' ? '🛡️' : recovery.level === 'watch' ? '🌤️' : recovery.level === 'ready' ? '💚' : '✨';
+
+    // Experiments for this person
+    const myExps = (state.experiments || []).filter(e => e.person === personKey && e.status !== 'archived');
+    const activeExp = myExps.find(e => e.status === 'active') || null;
+    const activeEval = activeExp ? evaluateExperiment(activeExp, rows, sum.today) : null;
+    const pastExps = myExps.filter(e => e.status === 'completed').slice(0, 3);
+
+    // Health-Aware Matsedel
+    const mealRec = currentMealsFor(state, personKey, sum, recovery);
     const recent = [...rows].sort((a, b) => b.day.localeCompare(a.day)).slice(0, 14);
 
     return `<div class="hl-head">
-      <div>
-        <h2>${esc(meta.label)}’s Daily Pulse</h2>
-      </div>
+      <div><h2>${esc(meta.label)}’s Daily Pulse</h2></div>
       <button type="button" class="hl-sync-pill ${profile?.last_sync_at ? 'ok' : ''}" data-hl-open-connect="${personKey}">
         <span>${profile?.last_sync_at ? '●' : '○'}</span>
         <span>${esc(syncText)}</span>
       </button>
     </div>
+
+    <section class="hl-recovery ${recovery.level}" aria-label="Recovery and burnout signal">
+      <div class="hl-recovery-left">
+        <div class="hl-recovery-ico" aria-hidden="true">${recIco}</div>
+        <div style="min-width:0">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <span class="hl-chip ${recovery.level === 'ready' ? 'good' : recovery.level === 'recovery' || recovery.level === 'watch' ? 'warn' : ''}">${esc(recovery.badge)}</span>
+            <strong style="font-size:15.5px">${esc(recovery.headline)}</strong>
+          </div>
+          <div class="hl-kpi-sub" style="margin-top:4px">${esc(mealRec.aiNote || recovery.advice)}</div>
+          ${recovery.signals.length ? `<div class="hl-signals">${recovery.signals.map(s => `<span class="hl-chip">${esc(s)}</span>`).join('')}</div>` : ''}
+        </div>
+      </div>
+    </section>
 
     <section class="hl-kpis">
       <article class="hl-kpi">
@@ -101,10 +150,12 @@ export function mountHealthView(host, appStore, { toast, icon, esc, celebrate })
             <div class="hl-kpi-lbl" style="color:var(--hl-steps)">👟 Steps today</div>
             <div class="hl-kpi-val">${fmtSteps(sum.todaySteps)}</div>
           </div>
-          ${progressRingSvg(sum.stepsPct, meta.accent, 64)}
+          ${progressRingSvg(effectiveStepsPct, meta.accent, 64)}
         </div>
         <div class="hl-kpi-sub">
-          Goal ${fmtSteps(sum.goals.steps_goal)} · 7d avg <strong>${fmtSteps(sum.stepsAvg7)}</strong>
+          ${recovery.softenGoalFactor < 1
+            ? `Recovery pace ${fmtSteps(effectiveStepGoal)} (normal ${fmtSteps(sum.goals.steps_goal)})`
+            : `Goal ${fmtSteps(sum.goals.steps_goal)} · 7d avg <strong>${fmtSteps(sum.stepsAvg7)}</strong>`}
           ${sum.streak >= 2 ? `<div style="margin-top:6px"><span class="hl-chip good">🔥 ${sum.streak}-day goal streak</span></div>` : ''}
         </div>
       </article>
@@ -153,6 +204,87 @@ export function mountHealthView(host, appStore, { toast, icon, esc, celebrate })
       </article>
     </section>
 
+    <section class="hl-card">
+      <div class="hl-card-h">
+        <div>
+          <h3>🧪 2-Week Habit Experiments</h3>
+          <div class="hl-kpi-sub">Test one small habit for 14 days and compare your real sleep &amp; resting HR on Yes vs No days</div>
+        </div>
+        <button type="button" class="hl-btn sm hl-pri" data-hl-open-exp="${personKey}">+ New 14-day test</button>
+      </div>
+
+      ${activeExp && activeEval ? `<div class="hl-exp-card">
+        <div class="hl-exp-top">
+          <div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <span class="hl-chip good">Day ${activeEval.dayNumber} of ${activeEval.duration}</span>
+              <strong style="font-size:16px">${esc(activeExp.title)}</strong>
+            </div>
+            ${activeExp.hypothesis ? `<div class="hl-kpi-sub" style="margin-top:3px">${esc(activeExp.hypothesis)}</div>` : ''}
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button type="button" class="hl-btn sm ${activeEval.todayChecked === 'yes' ? 'hl-pri' : ''}" data-hl-exp-check="${esc(activeExp.id)}:${sum.today}:yes">✓ Yes today</button>
+            <button type="button" class="hl-btn sm ${activeEval.todayChecked === 'no' ? 'hl-dng' : ''}" data-hl-exp-check="${esc(activeExp.id)}:${sum.today}:no">✕ No today</button>
+            ${activeEval.isFinished ? `<button type="button" class="hl-btn sm" data-hl-exp-done="${esc(activeExp.id)}">Finish</button>` : ''}
+            <button type="button" class="hl-btn sm hl-dng" data-hl-exp-del="${esc(activeExp.id)}" aria-label="Delete experiment">✕</button>
+          </div>
+        </div>
+
+        <div class="hl-exp-dots" role="group" aria-label="14-day check-ins (click any past day to toggle)">
+          ${activeEval.days.map(d => `<button type="button" class="hl-exp-dot ${d.state} ${d.day === sum.today ? 'today' : ''}"
+            ${d.state === 'future' ? 'disabled' : `data-hl-exp-cycle="${esc(activeExp.id)}:${d.day}:${d.state}"`}
+            title="${esc(fmtShortDay(d.day))} (${d.state})">${d.state === 'yes' ? '✓' : d.state === 'no' ? '✕' : d.index}</button>`).join('')}
+        </div>
+
+        <div class="hl-exp-impact">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+            <span class="hl-chip ${activeEval.verdictTone === 'good' ? 'good' : ''}">${esc(activeEval.verdict)}</span>
+            <span class="hl-kpi-sub">${activeEval.yesCount} Yes · ${activeEval.noCount} No</span>
+          </div>
+          <div style="display:flex;gap:7px;flex-wrap:wrap">
+            ${activeEval.sleepDelta != null ? `<span class="hl-chip ${activeEval.sleepDelta >= 10 ? 'good' : ''}">🌙 ${activeEval.sleepDelta >= 0 ? '+' : ''}${activeEval.sleepDelta} min sleep</span>` : ''}
+            ${activeEval.hrDelta != null ? `<span class="hl-chip ${activeEval.hrDelta <= -1 ? 'good' : ''}">❤️ ${activeEval.hrDelta > 0 ? '+' : ''}${activeEval.hrDelta} bpm HR</span>` : ''}
+            ${activeEval.stepsDelta != null ? `<span class="hl-chip ${activeEval.stepsDelta >= 500 ? 'good' : ''}">👟 ${activeEval.stepsDelta >= 0 ? '+' : ''}${fmtSteps(activeEval.stepsDelta)} steps</span>` : ''}
+          </div>
+        </div>
+      </div>` : `<div class="hl-chart-empty">
+        No active 2-week experiment for ${esc(meta.label)} yet. Pick a habit like <strong>“No caffeine after 14:00”</strong> and let your data prove if it actually helps!
+      </div>`}
+
+      ${pastExps.length ? `<div style="margin-top:12px;display:flex;flex-wrap:wrap;gap:8px">
+        ${pastExps.map(pe => {
+          const ev = evaluateExperiment(pe, rows, sum.today);
+          return `<span class="hl-chip">${esc(pe.title)} · ${ev.sleepDelta != null ? `${ev.sleepDelta >= 0 ? '+' : ''}${ev.sleepDelta}m sleep` : `${ev.yesCount}/${ev.duration} days`}</span>`;
+        }).join('')}
+      </div>` : ''}
+    </section>
+
+    <section class="hl-card">
+      <div class="hl-card-h">
+        <div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <h3>🍽️ Health-Aware Matsedel</h3>
+            <span class="hl-chip good">${esc(mealRec.modeTitle)}</span>
+            ${mealRec.fromAi ? '<span class="hl-chip">✨ Gemini AI</span>' : ''}
+          </div>
+          <div class="hl-kpi-sub" style="margin-top:3px">${esc(mealRec.modeReason)}</div>
+        </div>
+        <button type="button" class="hl-btn sm" data-hl-ai-refresh="${personKey}" ${ui.aiBusy ? 'disabled' : ''}>${ui.aiBusy ? 'Thinking…' : '✨ Fresh AI ideas'}</button>
+      </div>
+      ${ui.aiUnconfigured ? `<div class="hl-kpi-sub" style="margin-bottom:10px;padding:8px 12px;border-radius:11px;background:var(--hl-soft)">Using built-in smart Nordic meal matching (works offline!). To unlock live Gemini AI Chef ideas too, add a <code>GEMINI_API_KEY</code> secret to your Cloudflare Worker <code>familjeskarm</code>.</div>` : ''}
+      <div class="hl-meals">
+        ${mealRec.meals.map((meal, idx) => `<article class="hl-meal">
+          <div style="display:flex;gap:5px;flex-wrap:wrap">${(meal.tags || []).map(tg => `<span class="hl-chip ${meal.fromLibrary ? 'good' : ''}">${esc(tg)}</span>`).join('')}</div>
+          <h4>${esc(meal.title)}</h4>
+          <div class="hl-kpi-sub">${esc(meal.why)}</div>
+          <div class="hl-meal-acts">
+            <button type="button" class="hl-btn sm hl-pri" data-hl-plan-meal="${personKey}:${idx}">+ Add to Matsedel</button>
+            ${meal.ingredients?.length ? `<button type="button" class="hl-btn sm" data-hl-shop-meal="${personKey}:${idx}">🛒 + Ingredients</button>` : ''}
+          </div>
+        </article>`).join('')}
+      </div>
+    </section>
+
     <section class="hl-grid2">
       <article class="hl-card">
         <div class="hl-card-h">
@@ -189,7 +321,7 @@ export function mountHealthView(host, appStore, { toast, icon, esc, celebrate })
 
     <section class="hl-card">
       <div class="hl-card-h">
-        <div><h3>Recent days</h3><div class="hl-kpi-sub">Tap any day to edit or fill in a missing metric</div></div>
+        <div><h3>Recent days</h3><div class="hl-kpi-sub">Newest first — tap any day to edit or fill in a missing metric</div></div>
         <button type="button" class="hl-btn sm" data-hl-log="${personKey}:${sum.today}">+ Log day</button>
       </div>
       ${recent.length ? `<div class="hl-table-wrap"><table class="hl-table">
@@ -211,19 +343,25 @@ export function mountHealthView(host, appStore, { toast, icon, esc, celebrate })
 
   // ---------- Together Household View
   function renderTogether(state) {
-    const nSum = summarizePerson(state.daily.filter(r => r.person === 'niklas'), state.profiles.niklas, ui.range);
-    const sSum = summarizePerson(state.daily.filter(r => r.person === 'sambo'), state.profiles.sambo, ui.range);
+    const nRows = state.daily.filter(r => r.person === 'niklas');
+    const sRows = state.daily.filter(r => r.person === 'sambo');
+    const nSum = summarizePerson(nRows, state.profiles.niklas, ui.range);
+    const sSum = summarizePerson(sRows, state.profiles.sambo, ui.range);
+    const nRec = detectRecoverySignal(nRows, state.profiles.niklas, nSum.today);
+    const sRec = detectRecoverySignal(sRows, state.profiles.sambo, sSum.today);
     const combinedWeek = nSum.weekStepsTotal + sSum.weekStepsTotal;
     const approxKm = (combinedWeek * 0.00075).toFixed(1);
 
-    const cardFor = (key, sum) => {
+    const cardFor = (key, sum, rec) => {
       const m = PEOPLE[key];
       const prof = state.profiles[key];
+      const exp = (state.experiments || []).find(e => e.person === key && e.status === 'active');
       return `<article class="hl-person-card">
         <div class="hl-card-h" style="margin-bottom:0">
-          <div style="display:flex;align-items:center;gap:10px">
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
             <span class="hl-dot" style="width:12px;height:12px;background:${m.accent}"></span>
             <h3 style="font-size:20px">${esc(m.label)}</h3>
+            <span class="hl-chip ${rec.level === 'ready' ? 'good' : rec.level === 'recovery' || rec.level === 'watch' ? 'warn' : ''}">${esc(rec.badge)}</span>
           </div>
           <div style="display:flex;gap:8px;align-items:center">
             <button type="button" class="hl-btn sm" data-hl-who="${key}">Open trends ↗</button>
@@ -242,7 +380,7 @@ export function mountHealthView(host, appStore, { toast, icon, esc, celebrate })
           <div class="hl-mini"><small>🌙 Sleep</small><b>${fmtSleep(sum.latestSleep?.sleep_min)}</b><span class="hl-kpi-sub">7d avg ${fmtSleep(sum.sleepAvg7)}</span></div>
           <div class="hl-mini"><small>❤️ Resting HR</small><b>${sum.latestHr?.resting_hr != null ? `${sum.latestHr.resting_hr} bpm` : '—'}</b><span class="hl-kpi-sub">7d avg ${sum.hrAvg7 != null ? `${sum.hrAvg7} bpm` : '—'}</span></div>
           <div class="hl-mini"><small>⚖️ Weight</small><b>${fmtWeight(sum.latestWeight?.weight_kg)}</b><span class="hl-kpi-sub">${sum.weightDelta != null ? `${sum.weightDelta > 0 ? '+' : ''}${sum.weightDelta} kg (${ui.range}d)` : 'Latest'}</span></div>
-          <div class="hl-mini"><small>📱 Phone sync</small><b style="font-size:14.5px;margin-top:7px">${prof?.last_sync_at ? relTimeAgo(prof.last_sync_at) : prof?.token_hint ? 'Ready' : 'Not linked'}</b><span class="hl-kpi-sub"><button type="button" style="background:none;border:0;padding:0;color:var(--hl-accent);font-weight:700;cursor:pointer" data-hl-open-connect="${key}">Configure ↗</button></span></div>
+          <div class="hl-mini"><small>🧪 Active test</small><b style="font-size:13.5px;margin-top:6px;line-height:1.25">${exp ? esc(exp.title) : 'None yet'}</b><span class="hl-kpi-sub">${prof?.last_sync_at ? `Synced ${relTimeAgo(prof.last_sync_at)}` : 'Ready to sync'}</span></div>
         </div>
       </article>`;
     };
@@ -257,8 +395,8 @@ export function mountHealthView(host, appStore, { toast, icon, esc, celebrate })
     </section>
 
     <section class="hl-grid2">
-      ${cardFor('niklas', nSum)}
-      ${cardFor('sambo', sSum)}
+      ${cardFor('niklas', nSum, nRec)}
+      ${cardFor('sambo', sSum, sRec)}
     </section>`;
   }
 
@@ -266,6 +404,63 @@ export function mountHealthView(host, appStore, { toast, icon, esc, celebrate })
   function renderModal(state) {
     if (!ui.modal) return '';
     const m = ui.modal;
+
+    if (m.kind === 'experiment') {
+      const person = m.person || 'niklas';
+      return `<div class="hl-modal-bg" data-hl-modal-bg>
+        <div class="hl-modal" role="dialog" aria-modal="true" aria-label="Start a 2-week habit experiment">
+          <div class="hl-card-h">
+            <div><h3>Start a 2-Week Experiment — ${esc(PEOPLE[person].label)}</h3><div class="hl-kpi-sub">Pick a proven preset or write your own 14-day self-test</div></div>
+            <button type="button" class="hl-btn sm" data-hl-act="closeModal">Cancel</button>
+          </div>
+          <div class="hl-presets" style="margin-bottom:14px">
+            ${EXPERIMENT_PRESETS.map((pr, i) => `<button type="button" class="hl-preset" data-hl-preset="${i}">${esc(pr.title)}</button>`).join('')}
+          </div>
+          <form data-hl-form="startExperiment" data-person="${person}" style="display:flex;flex-direction:column;gap:12px">
+            <div class="hl-fld"><label>Habit to test</label><input class="hl-in" name="title" placeholder="e.g. No caffeine after 14:00" maxlength="120" required></div>
+            <div class="hl-fld"><label>What do you hope improves? (optional)</label><input class="hl-in" name="hypothesis" placeholder="Better sleep & lower resting HR overnight" maxlength="180"></div>
+            <div class="hl-form-grid">
+              <div class="hl-fld"><label>Start date</label><input class="hl-in" type="date" name="start_date" value="${stockholmToday()}" required></div>
+              <div class="hl-fld"><label>Length (days)</label><input class="hl-in" type="number" name="duration_days" min="7" max="30" value="14" required></div>
+            </div>
+            <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:6px">
+              <button type="button" class="hl-btn" data-hl-act="closeModal">Cancel</button>
+              <button type="submit" class="hl-btn hl-pri">Start 14-day experiment 🧪</button>
+            </div>
+          </form>
+        </div>
+      </div>`;
+    }
+
+    if (m.kind === 'planMeal') {
+      const meal = m.meal;
+      const t = stockholmToday();
+      const days = Array.from({ length: 7 }, (_, i) => addDaysIso(t, i));
+      const planned = new Map((getMealPlan?.() || []).map(mp => [mp.date, mp.recipe_id]));
+      const recMap = new Map((getRecipes?.() || []).map(r => [r.id, r.title]));
+
+      return `<div class="hl-modal-bg" data-hl-modal-bg>
+        <div class="hl-modal" role="dialog" aria-modal="true" aria-label="Add meal to Matsedel">
+          <div class="hl-card-h">
+            <div><h3>Add to Matsedel</h3><div class="hl-kpi-sub">${esc(meal.title)}</div></div>
+            <button type="button" class="hl-btn sm" data-hl-act="closeModal">Cancel</button>
+          </div>
+          <div class="hl-kpi-sub" style="margin-bottom:12px">Pick which evening to schedule this dinner. ${meal.fromLibrary ? '' : 'It will also be saved in your Recept library!'}</div>
+          <div class="hl-day-picks">
+            ${days.map(d => {
+              const curTitle = planned.has(d) ? recMap.get(planned.get(d)) : '';
+              return `<button type="button" class="hl-btn" style="height:auto;padding:10px 12px;border-radius:14px;flex-direction:column;align-items:flex-start;gap:2px" data-hl-pick-meal-day="${d}">
+                <strong>${esc(fmtShortDay(d))}</strong>
+                <span class="hl-kpi-sub" style="font-size:11px;white-space:normal;text-align:left">${curTitle ? `Replaces: ${esc(curTitle)}` : 'Open evening'}</span>
+              </button>`;
+            }).join('')}
+          </div>
+          ${meal.ingredients?.length ? `<div style="margin-top:16px;padding-top:12px;border-top:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+            <span class="hl-kpi-sub">Ingredients: ${esc(meal.ingredients.join(', '))}</span>
+          </div>` : ''}
+        </div>
+      </div>`;
+    }
 
     if (m.kind === 'log') {
       const person = m.person || 'niklas';
@@ -442,6 +637,16 @@ export function mountHealthView(host, appStore, { toast, icon, esc, celebrate })
     </div>`;
   }
 
+  // Helper to resolve meal object by person + index
+  function mealAt(personKey, idx) {
+    const state = hstore.getState();
+    const rows = state.daily.filter(r => r.person === personKey);
+    const sum = summarizePerson(rows, state.profiles[personKey], ui.range);
+    const recovery = detectRecoverySignal(rows, state.profiles[personKey], sum.today);
+    const rec = currentMealsFor(state, personKey, sum, recovery);
+    return rec.meals[idx] || null;
+  }
+
   // ---------- Delegated Events (zero inline onclick)
   host.addEventListener('click', async e => {
     const who = e.target.closest('[data-hl-who]');
@@ -461,6 +666,141 @@ export function mountHealthView(host, appStore, { toast, icon, esc, celebrate })
     if (connBtn) {
       ui.modal = { kind: 'connect', tab: 'android', person: connBtn.dataset.hlOpenConnect || 'niklas' };
       return paint();
+    }
+
+    const expOpen = e.target.closest('[data-hl-open-exp]');
+    if (expOpen) {
+      ui.modal = { kind: 'experiment', person: expOpen.dataset.hlOpenExp || 'niklas' };
+      return paint();
+    }
+
+    const presetBtn = e.target.closest('[data-hl-preset]');
+    if (presetBtn) {
+      const pr = EXPERIMENT_PRESETS[Number(presetBtn.dataset.hlPreset)];
+      const f = host.querySelector('[data-hl-form="startExperiment"]');
+      if (pr && f) {
+        f.elements.title.value = pr.title;
+        f.elements.hypothesis.value = pr.hypothesis;
+        f.elements.title.focus();
+      }
+      return;
+    }
+
+    const expCheck = e.target.closest('[data-hl-exp-check]');
+    if (expCheck) {
+      const [id, day, val] = expCheck.dataset.hlExpCheck.split(':');
+      await hstore.checkInExperiment(id, day, val === 'yes');
+      if (val === 'yes') celebrate?.(expCheck);
+      toast(val === 'yes' ? 'Logged Yes for today 🧪' : 'Logged No — comparing both helps!');
+      return paint();
+    }
+
+    const expCycle = e.target.closest('[data-hl-exp-cycle]');
+    if (expCycle) {
+      const [id, day, cur] = expCycle.dataset.hlExpCycle.split(':');
+      const next = cur === 'empty' ? true : cur === 'yes' ? false : null;
+      await hstore.checkInExperiment(id, day, next);
+      return paint();
+    }
+
+    const expDone = e.target.closest('[data-hl-exp-done]');
+    if (expDone) {
+      await hstore.setExperimentStatus(expDone.dataset.hlExpDone, 'completed');
+      toast('Experiment completed & saved! 🧪');
+      return paint();
+    }
+
+    const expDel = e.target.closest('[data-hl-exp-del]');
+    if (expDel) {
+      if (!confirm('Remove this 2-week experiment?')) return;
+      await hstore.deleteExperiment(expDel.dataset.hlExpDel);
+      toast('Experiment removed');
+      return paint();
+    }
+
+    const planBtn = e.target.closest('[data-hl-plan-meal]');
+    if (planBtn) {
+      const [p, i] = planBtn.dataset.hlPlanMeal.split(':');
+      const meal = mealAt(p, Number(i));
+      if (meal) { ui.modal = { kind: 'planMeal', meal }; paint(); }
+      return;
+    }
+
+    const pickDay = e.target.closest('[data-hl-pick-meal-day]');
+    if (pickDay && ui.modal?.kind === 'planMeal') {
+      const day = pickDay.dataset.hlPickMealDay;
+      const meal = ui.modal.meal;
+      try {
+        if (onPlanMeal) await onPlanMeal(day, meal);
+        celebrate?.(pickDay);
+        ui.modal = null;
+        toast(`Added "${meal.title}" to Matsedel (${fmtShortDay(day)}) ✓`);
+        paint();
+      } catch (err) { toast(err?.message || 'Could not update Matsedel', true); }
+      return;
+    }
+
+    const shopMeal = e.target.closest('[data-hl-shop-meal]');
+    if (shopMeal) {
+      const [p, i] = shopMeal.dataset.hlShopMeal.split(':');
+      const meal = mealAt(p, Number(i));
+      if (meal?.ingredients?.length && onAddShoppingItems) {
+        const added = await onAddShoppingItems(meal.ingredients, `Hälsa · ${meal.title}`);
+        celebrate?.(shopMeal);
+        toast(added ? `Added ${added} ingredient${added === 1 ? '' : 's'} to Inköp ✓` : 'All ingredients are already on Inköp');
+      }
+      return;
+    }
+
+    const aiBtn = e.target.closest('[data-hl-ai-refresh]');
+    if (aiBtn) {
+      const p = aiBtn.dataset.hlAiRefresh;
+      const token = await appStore.getAccessToken?.();
+      if (!token) {
+        ui.aiUnconfigured = true;
+        toast('Live Gemini AI needs a signed-in session + GEMINI_API_KEY on the Worker');
+        return paint();
+      }
+      ui.aiBusy = true; ui.aiUnconfigured = false; paint();
+      try {
+        const state = hstore.getState();
+        const rows = state.daily.filter(r => r.person === p);
+        const sum = summarizePerson(rows, state.profiles[p], 14);
+        const recovery = detectRecoverySignal(rows, state.profiles[p], sum.today);
+        const exp = (state.experiments || []).find(x => x.person === p && x.status === 'active');
+        const expEval = exp ? evaluateExperiment(exp, rows, sum.today) : null;
+        const res = await fetch('/api/health/coach', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body: JSON.stringify({
+            recoveryLevel: recovery.level,
+            signals: recovery.signals,
+            stepsAvg7: sum.stepsAvg7,
+            stepsGoal: sum.goals.steps_goal,
+            sleepAvg7Min: sum.sleepAvg7,
+            hrAvg7: sum.hrAvg7,
+            weightGoalKg: sum.goals.weight_goal_kg,
+            activeExperiment: exp ? { title: exp.title, day: expEval?.dayNumber, sleepDeltaMin: expEval?.sleepDelta, hrDelta: expEval?.hrDelta } : null,
+            existingRecipes: (getRecipes?.() || []).map(r => r.title).slice(0, 20),
+          }),
+        });
+        const j = await res.json().catch(() => ({}));
+        if (j.status === 'unconfigured') {
+          ui.aiUnconfigured = true;
+          toast('Using built-in smart suggestions (add GEMINI_API_KEY to enable live AI)');
+        } else if (res.ok && j.status === 'ok') {
+          ui.aiCoach[p] = { coachNote: j.coachNote, meals: j.meals };
+          celebrate?.(aiBtn);
+          toast('Fresh AI dinner ideas ready! ✨');
+        } else {
+          toast(j.error || 'Could not reach AI coach right now', true);
+        }
+      } catch {
+        toast('AI coach unavailable offline — using built-in smart suggestions');
+      } finally {
+        ui.aiBusy = false; paint();
+      }
+      return;
     }
 
     const ctab = e.target.closest('[data-hl-ctab]');
@@ -546,6 +886,23 @@ export function mountHealthView(host, appStore, { toast, icon, esc, celebrate })
     e.preventDefault();
     const kind = form.dataset.hlForm;
     const fd = new FormData(form);
+
+    if (kind === 'startExperiment') {
+      const person = form.dataset.person || 'niklas';
+      try {
+        await hstore.startExperiment(person, {
+          title: fd.get('title'),
+          hypothesis: fd.get('hypothesis'),
+          start_date: fd.get('start_date'),
+          duration_days: fd.get('duration_days'),
+        });
+        celebrate?.(form.querySelector('button[type="submit"]'));
+        ui.modal = null;
+        toast('Started your 2-week habit experiment! 🧪');
+        paint();
+      } catch (err) { toast(err?.message || 'Could not start experiment', true); }
+      return;
+    }
 
     if (kind === 'logDay') {
       const person = String(fd.get('person') || 'niklas');

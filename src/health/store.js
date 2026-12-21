@@ -20,6 +20,7 @@ function emptyState() {
       sambo: { person: 'sambo', ...DEFAULT_GOALS, token_hint: '', last_sync_at: null, last_sync_source: '' },
     },
     daily: [],
+    experiments: [],
   };
 }
 
@@ -48,6 +49,19 @@ function demoSeed() {
     s.daily.push({ person: 'niklas', day, steps: nSteps[i], sleep_min: nSleep[i], resting_hr: nHr[i], weight_kg: nWeight[i], note: i === 13 ? 'Morning walk' : '', source: 'health_connect' });
     s.daily.push({ person: 'sambo', day, steps: sSteps[i], sleep_min: sSleep[i], resting_hr: sHr[i], weight_kg: sWeight[i], note: '', source: 'health_connect' });
   }
+  const expStart = addDaysIso(t, -6);
+  const expChecks = {};
+  [true, true, false, true, true, false].forEach((v, idx) => { expChecks[addDaysIso(expStart, idx)] = v; });
+  s.experiments.push({
+    id: 'demo-exp-1',
+    person: 'niklas',
+    title: 'No caffeine after 14:00',
+    hypothesis: 'Better sleep duration & lower resting HR overnight',
+    start_date: expStart,
+    duration_days: 14,
+    checkins: expChecks,
+    status: 'active',
+  });
   return s;
 }
 
@@ -61,7 +75,7 @@ export function createHealthStore(appStore) {
 
   if (appStore?.subscribe) {
     appStore.subscribe(table => {
-      if (!table || table === 'health_daily' || table === 'health_profiles') {
+      if (!table || table === 'health_daily' || table === 'health_profiles' || table === 'health_experiments') {
         if (loaded) load(true).catch(() => {});
       }
     });
@@ -97,9 +111,10 @@ export function createHealthStore(appStore) {
     }
     try {
       const since = addDaysIso(stockholmToday(), -120);
-      const [pRes, dRes] = await Promise.all([
+      const [pRes, dRes, eRes] = await Promise.all([
         sb.from('health_profiles').select('person,steps_goal,sleep_goal_min,weight_goal_kg,token_hint,last_sync_at,last_sync_source,updated_at'),
         sb.from('health_daily').select('id,person,day,steps,sleep_min,resting_hr,weight_kg,note,source,synced_at').gte('day', since).order('day', { ascending: false }).limit(500),
+        sb.from('health_experiments').select('*').order('start_date', { ascending: false }).limit(40),
       ]);
       if (pRes.error) throw pRes.error;
       if (dRes.error) throw dRes.error;
@@ -112,6 +127,7 @@ export function createHealthStore(appStore) {
         ...r,
         weight_kg: r.weight_kg != null ? Number(r.weight_kg) : null,
       }));
+      next.experiments = eRes?.error ? [] : (eRes?.data || []);
       state = next;
       loaded = true;
       writeCache(state);
@@ -228,6 +244,71 @@ export function createHealthStore(appStore) {
     }
   }
 
+  async function startExperiment(person, { title, hypothesis = '', duration_days = 14, start_date = stockholmToday() }) {
+    const clean = {
+      person,
+      title: String(title || '').trim().slice(0, 120),
+      hypothesis: String(hypothesis || '').trim().slice(0, 180),
+      start_date,
+      duration_days: Math.max(7, Math.min(30, Number(duration_days) || 14)),
+      checkins: {},
+      status: 'active',
+    };
+    if (!clean.title) throw new Error('Title required');
+    if (sb) {
+      const { data, error } = await sb.from('health_experiments').insert(clean).select().single();
+      if (error) throw error;
+      state.experiments = [data, ...(state.experiments || [])];
+      writeCache(state); notify();
+      return data;
+    }
+    const localRow = { id: 'exp_' + Date.now().toString(36), ...clean };
+    state.experiments = [localRow, ...(state.experiments || [])];
+    writeCache(state); notify();
+    return localRow;
+  }
+
+  async function checkInExperiment(id, day, value) {
+    const exp = (state.experiments || []).find(e => e.id === id);
+    if (!exp) return null;
+    const nextChecks = { ...(exp.checkins || {}) };
+    if (value === null || value === undefined) delete nextChecks[day];
+    else nextChecks[day] = !!value;
+    exp.checkins = nextChecks;
+    exp.updated_at = new Date().toISOString();
+    writeCache(state); notify();
+    if (sb) {
+      const { error } = await sb.from('health_experiments')
+        .update({ checkins: nextChecks, updated_at: exp.updated_at })
+        .eq('id', id);
+      if (error) throw error;
+    }
+    return exp;
+  }
+
+  async function setExperimentStatus(id, status) {
+    const exp = (state.experiments || []).find(e => e.id === id);
+    if (!exp) return;
+    exp.status = status;
+    exp.updated_at = new Date().toISOString();
+    writeCache(state); notify();
+    if (sb) {
+      const { error } = await sb.from('health_experiments')
+        .update({ status, updated_at: exp.updated_at })
+        .eq('id', id);
+      if (error) throw error;
+    }
+  }
+
+  async function deleteExperiment(id) {
+    state.experiments = (state.experiments || []).filter(e => e.id !== id);
+    writeCache(state); notify();
+    if (sb) {
+      const { error } = await sb.from('health_experiments').delete().eq('id', id);
+      if (error) throw error;
+    }
+  }
+
   return {
     getState: () => state,
     isSupabase: () => !!sb,
@@ -238,6 +319,10 @@ export function createHealthStore(appStore) {
     saveGoals,
     rotateWebhookToken,
     revokeWebhookToken,
+    startExperiment,
+    checkInExperiment,
+    setExperimentStatus,
+    deleteExperiment,
     subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
   };
 }

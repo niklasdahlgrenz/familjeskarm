@@ -284,3 +284,53 @@ async function healthIngest(req, u) {
     return J('upstream unavailable', 502);
   }
 }
+
+// /api/health/coach — valfri live Gemini-AI för hälsomedveten matsedel + vaneexperiment-insikt.
+// Kräver inloggad Supabase-session (verifieras via RLS på health_profiles) och Cloudflare Worker-hemlighet GEMINI_API_KEY.
+async function healthCoach(req, env) {
+  if (req.method !== 'POST') return new Response(null, { status: 405, headers: { Allow: 'POST' } });
+  const auth = req.headers.get('Authorization') || '';
+  if (!/^Bearer \S+$/.test(auth)) return J('unauthorized', 401);
+  if (!env.GEMINI_API_KEY) {
+    return new Response(JSON.stringify({ status: 'unconfigured' }), { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
+  }
+  // Bekräfta att token tillhör hushållet via RLS innan vi anropar Gemini
+  const chk = await fetch(`${SB_URL}/rest/v1/health_profiles?select=person&limit=1`, { headers: { apikey: SB_KEY, Authorization: auth }, signal: AbortSignal.timeout(8000) });
+  if (!chk.ok) return J('unauthorized', 401);
+  const rows = await chk.json().catch(() => []);
+  if (!rows.length) return J('unauthorized', 401);
+
+  let input;
+  try { input = JSON.parse(new TextDecoder().decode(await readCapped(req, 64 * 1024))); } catch { return J('invalid json', 400); }
+  const prompt = [
+    'You are a warm, practical Swedish household nutrition & recovery assistant.',
+    'Based ONLY on this anonymized health snapshot (no medical diagnosis!), return strict JSON with:',
+    '{ "coachNote": "2 crisp sentences in English combining recovery status + active experiment insight",',
+    '  "meals": [ { "title": "Swedish dinner title", "why": "1 short English sentence linking to health state", "tags": ["2-3 short tags"], "ingredients": ["5-7 Swedish grocery items"], "steps": ["3 concise Swedish cooking steps"] } ] }',
+    'Return exactly 3 practical 20-30 min Swedish weeknight dinners (avoid duplicates of already planned meals).',
+    'Snapshot JSON: ' + JSON.stringify(input),
+  ].join('\n');
+
+  try {
+    const model = env.GEMINI_MODEL || 'gemini-2.5-flash';
+    const gr = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(env.GEMINI_API_KEY)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts: [{ text: prompt }] }],
+        generationConfig: { responseMimeType: 'application/json', temperature: 0.7 },
+      }),
+      signal: AbortSignal.timeout(25000),
+    });
+    if (!gr.ok) return J('ai upstream error', 502);
+    const gd = await gr.json();
+    const text = gd?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    const parsed = JSON.parse(text);
+    return new Response(JSON.stringify({ status: 'ok', coachNote: String(parsed.coachNote || ''), meals: Array.isArray(parsed.meals) ? parsed.meals.slice(0, 4) : [] }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+    });
+  } catch {
+    return J('ai response invalid', 502);
+  }
+}

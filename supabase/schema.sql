@@ -308,3 +308,29 @@ end;
 $$;
 revoke all on function public.ingest_health_daily(text, jsonb, text) from public;
 grant execute on function public.ingest_health_daily(text, jsonb, text) to anon, authenticated;
+
+-- 009: 2-veckors vaneexperiment (Hälsa)
+create table if not exists public.health_experiments (
+  id uuid primary key default gen_random_uuid(),
+  person text not null check (person in ('niklas', 'sambo')),
+  title text not null,
+  hypothesis text not null default '',
+  start_date date not null,
+  duration_days integer not null default 14 check (duration_days between 7 and 30),
+  checkins jsonb not null default '{}'::jsonb,
+  status text not null default 'active' check (status in ('active', 'completed', 'archived')),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists health_experiments_person_status_idx
+  on public.health_experiments (person, status, start_date desc);
+alter table public.health_experiments enable row level security;
+revoke all on public.health_experiments from anon;
+grant select, insert, update, delete on public.health_experiments to authenticated;
+drop policy if exists household_all on public.health_experiments;
+create policy household_all on public.health_experiments
+  for all to authenticated
+  using ((select public.is_household()))
+  with check ((select public.is_household()));
+do $$ begin if not exists (select 1 from pg_publication_tables where pubname='supabase_realtime' and schemaname='public' and tablename='health_experiments') then
+  alter publication supabase_realtime add table public.health_experiments; end if; end $$;

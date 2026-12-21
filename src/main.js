@@ -128,6 +128,36 @@ async function rrRemoveTaskTodo(taskId) {
   if (existing) await store.remove('todos', existing.id);
 }
 
+// ---------- Hälsa ↔ Matsedel / Recept / Inköp
+async function hlPlanMeal(day, meal) {
+  let rid = meal.recipeId;
+  if (!rid) {
+    const existing = (S.data.recipes || []).find(r => r.title.toLowerCase() === String(meal.title || '').toLowerCase());
+    if (existing) rid = existing.id;
+    else {
+      const created = await store.add('recipes', {
+        title: String(meal.title || 'Hälsomiddag').slice(0, 120),
+        ingredients: Array.isArray(meal.ingredients) ? meal.ingredients : [],
+        steps: Array.isArray(meal.steps) ? meal.steps : [],
+      });
+      rid = created.id;
+    }
+  }
+  await setMeal(day, rid);
+}
+async function hlAddShoppingItems(items, source) {
+  const have = new Set((S.data.shopping_items || []).filter(x => !x.done).map(x => x.title.toLowerCase()));
+  let added = 0;
+  for (const raw of items || []) {
+    const title = String(raw || '').trim();
+    if (!title || have.has(title.toLowerCase())) continue;
+    have.add(title.toLowerCase());
+    await store.add('shopping_items', { title, done: false, person: 'gemensamt', source: source || 'Hälsa' });
+    added++;
+  }
+  return added;
+}
+
 // ---------- prenumererade kalendrar (endast läsning)
 let feedMemo = {}, lastFeedLoad = 0, roIndex = new Map();
 const FEED_WARN_MS = 30 * 60e3;
@@ -606,7 +636,13 @@ function shell() {
   rrActive = false;
   rrApp = mountGardenView($('#rr-host'), store, { toast, icon, esc, celebrate, onAddShopping: rrAddShopping, onSyncTaskTodo: rrSyncTaskTodo, onRemoveTaskTodo: rrRemoveTaskTodo });
   hlActive = false;
-  hlApp = mountHealthView($('#hl-host'), store, { toast, icon, esc, celebrate });
+  hlApp = mountHealthView($('#hl-host'), store, {
+    toast, icon, esc, celebrate,
+    getRecipes: () => S.data.recipes || [],
+    getMealPlan: () => S.data.meal_plan || [],
+    onPlanMeal: hlPlanMeal,
+    onAddShoppingItems: hlAddShoppingItems,
+  });
   $('#fab').onclick = addMenu; $('#night').onclick = wake;
   // Omritningar hoppas över medan en dialog är öppen – ta igen dem när den stängs.
   // close-händelsen kommer asynkront: har en ny dialog redan öppnats (t.ex. Lägg till → Händelse) ska dess bindningar inte städas bort.

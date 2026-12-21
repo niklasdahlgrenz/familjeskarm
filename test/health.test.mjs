@@ -5,6 +5,9 @@ import {
   parseHealthPayload, parseHealthCsv, summarizePerson,
   progressRingSvg, barChartSvg, lineChartSvg, fmtSleep,
 } from '../src/health/metrics.js';
+import {
+  detectRecoverySignal, evaluateExperiment, suggestHealthMeals,
+} from '../src/health/insights.js';
 
 let passed = 0;
 async function test(name, fn) {
@@ -144,6 +147,72 @@ await test('worker healthIngest enforces auth token, parses HC Webhook, and forw
   assert.ok(calls[0].url.endsWith('/rest/v1/rpc/ingest_health_daily'));
   assert.equal(calls[0].body.p_rows[0].steps, 4200);
   assert.equal(calls[0].body.p_rows[0].weight_kg, 79.1);
+});
+
+await test('detectRecoverySignal flags early burnout/cold on resting HR spike + short sleep', () => {
+  const baseRows = [
+    { day: '2026-12-10', resting_hr: 56, sleep_min: 460, steps: 8500 },
+    { day: '2026-12-12', resting_hr: 57, sleep_min: 455, steps: 9000 },
+    { day: '2026-12-15', resting_hr: 56, sleep_min: 450, steps: 8200 },
+    { day: '2026-12-18', resting_hr: 57, sleep_min: 465, steps: 8800 },
+  ];
+  const healthy = detectRecoverySignal(
+    [...baseRows, { day: '2026-12-20', resting_hr: 56, sleep_min: 460 }, { day: '2026-12-21', resting_hr: 56, sleep_min: 455 }],
+    { sleep_goal_min: 450 },
+    '2026-12-21',
+  );
+  assert.equal(healthy.level, 'ready');
+  assert.equal(healthy.softenGoalFactor, 1);
+
+  const sick = detectRecoverySignal(
+    [...baseRows, { day: '2026-12-20', resting_hr: 61, sleep_min: 360 }, { day: '2026-12-21', resting_hr: 62, sleep_min: 350 }],
+    { sleep_goal_min: 450 },
+    '2026-12-21',
+  );
+  assert.equal(sick.level, 'recovery');
+  assert.equal(sick.softenGoalFactor, 0.6);
+  assert.ok(sick.hrSpike >= 5);
+  assert.equal(sick.consecShort, 2);
+});
+
+await test('evaluateExperiment compares Yes-day vs No-day sleep and resting HR accurately', () => {
+  const exp = {
+    title: 'No caffeine after 14:00',
+    start_date: '2026-12-14',
+    duration_days: 14,
+    checkins: {
+      '2026-12-14': true,
+      '2026-12-15': true,
+      '2026-12-16': false,
+      '2026-12-17': false,
+    },
+  };
+  const rows = [
+    { day: '2026-12-15', sleep_min: 480, resting_hr: 55 }, // after Yes on 14th
+    { day: '2026-12-16', sleep_min: 470, resting_hr: 56 }, // after Yes on 15th
+    { day: '2026-12-17', sleep_min: 410, resting_hr: 60 }, // after No on 16th
+    { day: '2026-12-18', sleep_min: 420, resting_hr: 59 }, // after No on 17th
+  ];
+  const res = evaluateExperiment(exp, rows, '2026-12-21');
+  assert.equal(res.yesCount, 2);
+  assert.equal(res.noCount, 2);
+  assert.equal(res.sleepDelta, 60); // 475 - 415
+  assert.equal(res.hrDelta, -4); // 55.5 - 59.5
+  assert.equal(res.verdictTone, 'good');
+});
+
+await test('suggestHealthMeals adapts to recovery mode and prioritizes existing Recept library', () => {
+  const sum = { stepsAvg7: 5000, goals: { steps_goal: 8000 } };
+  const rec = { level: 'recovery' };
+  const recipes = [
+    { id: 'r1', title: 'Lax med spenat', ingredients: ['Lax', 'Spenat'] },
+    { id: 'r2', title: 'Fredagstacos', ingredients: ['Köttfärs', 'Tortilla'] },
+  ];
+  const out = suggestHealthMeals(sum, rec, recipes, [], '2026-12-21');
+  assert.equal(out.mode, 'recovery');
+  assert.equal(out.meals.length, 4);
+  assert.equal(out.meals[0].fromLibrary, true);
+  assert.equal(out.meals[0].recipeId, 'r1');
 });
 
 console.log(`PASS: ${passed} tests`);
