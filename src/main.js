@@ -270,8 +270,8 @@ const graphemes = (s) => {
 const firstGrapheme = (s) => graphemes(s)[0] || '';
 /** Prefer single-codepoint / low-risk emoji (old Android Chrome chokes on some ZWJ/VS sequences). */
 const EVENT_SUGGESTS = [
-  ['🥗', 'Middag'], ['💪', 'Träning'], ['🎂', 'Kalas'], ['🦷', 'Tandläkare'],
-  ['✈️', 'Resa'], ['🍻', 'Fest'], ['🎬', 'Bio'], ['🛒', 'Handla'],
+  ['🧺', 'Tvätttid'], ['🥗', 'Middag'], ['💪', 'Träning'], ['🎂', 'Kalas'],
+  ['🦷', 'Tandläkare'], ['✈️', 'Resa'], ['🍻', 'Fest'], ['🎬', 'Bio'], ['🛒', 'Handla'],
 ];
 const PLACE_EV = ['T.ex. Tandläkare', 'T.ex. Middag med vänner', 'T.ex. Träning', 'T.ex. Bio ikväll', 'T.ex. Kalas!'];
 const PLACE_TODO = ['Vad behöver göras?', 'T.ex. Boka tvättid', 'T.ex. Köpa present', 'T.ex. Ringa mormor'];
