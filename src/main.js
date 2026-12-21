@@ -1239,7 +1239,7 @@ function planWeekDlg() {
         <button type="button" class="ghost" id="pw-shuf">🔄 Slumpa om</button>
         <button type="button" class="ghost" id="pw-ai" ${aiBusy ? 'disabled' : ''}>${aiBusy ? 'Tänker…' : '✨ AI-förslag'}</button>
         <span class="sp"></span>
-        <button type="button" class="primary" id="pw-apply" ${openCount ? '' : 'disabled'}>Fyll ${openCount} dagar + Inköp</button>
+        <button type="button" class="primary" id="pw-apply" ${openCount ? '' : 'disabled'}>Fyll ${openCount} dagar</button>
       </footer></div>`, 'wide', false);
 
     $('#pw-shuf', d).onclick = () => {
@@ -1281,15 +1281,37 @@ function planWeekDlg() {
           addedRecipes.push(item.meal);
         }
         const merged = collectWeekIngredients(addedRecipes, (S.data.shopping_items || []).filter(x => !x.done), { skipStaples: true });
-        for (const row of merged) {
-          await store.add('shopping_items', { title: row.title, done: false, person: 'gemensamt', source: row.source });
-        }
         closeDlg();
-        toast(`Matsedel fylld (${addedRecipes.length} dagar) + ${merged.length} varor i Inköp ✓`);
+        toast(`Matsedel fylld (${addedRecipes.length} dagar) ✓`);
+        if (merged.length) askAddIngredientsDlg('Lägg till i inköpslistan?', `Matsedeln är sparad (${addedRecipes.length} dagar). Vill du även lägga till ${merged.length} ${merged.length === 1 ? 'vara' : 'varor'} i Inköp?`, merged);
       } catch (err) { toast('Kunde inte spara: ' + friendly(err), true); btn.disabled = false; }
     };
   };
   paint();
+}
+
+function askAddIngredientsDlg(title, subtitle, items) {
+  if (!items?.length) return;
+  const d = openDlg(`<div class="sheet">${hdr('🛒 ' + title)}
+    <div class="sh-b">
+      <p class="muted" style="margin:0 0 12px">${esc(subtitle)}</p>
+      <div class="k-plan-list" style="max-height:240px;overflow:auto">
+        ${items.map(x => `<div class="k-plan-row" style="padding:8px 12px"><span>${esc(x.title)}</span>${x.source ? `<span class="shop-src">${esc(x.source)}</span>` : ''}</div>`).join('')}
+      </div>
+    </div>
+    <footer class="sh-f">
+      <button type="button" class="ghost" data-close>Nej, bara matsedeln</button>
+      <span class="sp"></span>
+      <button type="button" class="primary" id="ask-ing-yes">${icon('cart')}Ja, lägg till (${items.length})</button>
+    </footer></div>`, '', false);
+  $('#ask-ing-yes', d).onclick = async () => {
+    const b = $('#ask-ing-yes', d); b.disabled = true; b.textContent = 'Lägger till…';
+    try {
+      for (const row of items) await store.add('shopping_items', { title: row.title, done: false, person: 'gemensamt', source: row.source || 'Matsedel' });
+      closeDlg();
+      toast(`${items.length} ${items.length === 1 ? 'vara' : 'varor'} lades i Inköp ✓`);
+    } catch (err) { toast('Kunde inte spara: ' + friendly(err), true); b.disabled = false; }
+  };
 }
 
 // ---------- Instant Recipe Importer (ICA / Köket / Arla URL, klistrad text eller foto)
@@ -1402,6 +1424,8 @@ function fridgeRescueDlg() {
       await hlPlanMeal(todayIso(), m);
       closeDlg();
       toast(`”${m.title}” tillagd ikväll i Matsedel ✓`);
+      const missing = (m.missing || []).length ? collectWeekIngredients([{ title: m.title, ingredients: m.missing }], (S.data.shopping_items || []).filter(x => !x.done), { skipStaples: true }) : [];
+      if (missing.length) askAddIngredientsDlg('Lägg till saknade varor?', `”${m.title}” är tillagd ikväll. Vill du även lägga till ${missing.length} saknade varor i Inköp?`, missing);
     });
     d.querySelectorAll('[data-fr-shop]').forEach(b => b.onclick = async () => {
       const m = matches[+b.dataset.frShop]; if (!m?.missing?.length) return;

@@ -432,6 +432,24 @@ export function mountHealthView(host, appStore, { toast, icon, esc, celebrate, g
       </div>`;
     }
 
+    if (m.kind === 'askShop') {
+      const meal = m.meal;
+      return `<div class="hl-modal-bg" data-hl-modal-bg>
+        <div class="hl-modal" role="dialog" aria-modal="true" aria-label="Add ingredients to Inköp">
+          <div class="hl-card-h">
+            <div><h3>🛒 Add ingredients to Inköp?</h3><div class="hl-kpi-sub">${esc(meal.title)} is now on Matsedel (${esc(fmtShortDay(m.day))}).</div></div>
+            <button type="button" class="hl-btn sm" data-hl-act="closeModal">Skip</button>
+          </div>
+          <div class="hl-kpi-sub" style="margin-bottom:14px">Would you also like to add its ${meal.ingredients.length} ingredients to your shopping list?</div>
+          <div style="padding:10px 14px;border-radius:13px;background:var(--bg);border:1px solid var(--line);font-size:13px;margin-bottom:16px">${esc(meal.ingredients.join(' · '))}</div>
+          <div style="display:flex;justify-content:flex-end;gap:8px">
+            <button type="button" class="hl-btn" data-hl-act="closeModal">No, Matsedel only</button>
+            <button type="button" class="hl-btn hl-pri" data-hl-confirm-shop>🛒 Yes, add to Inköp</button>
+          </div>
+        </div>
+      </div>`;
+    }
+
     if (m.kind === 'planMeal') {
       const meal = m.meal;
       const t = stockholmToday();
@@ -733,11 +751,21 @@ export function mountHealthView(host, appStore, { toast, icon, esc, celebrate, g
       try {
         if (onPlanMeal) await onPlanMeal(day, meal);
         celebrate?.(pickDay);
-        ui.modal = null;
         toast(`Added "${meal.title}" to Matsedel (${fmtShortDay(day)}) ✓`);
+        ui.modal = meal.ingredients?.length ? { kind: 'askShop', meal, day } : null;
         paint();
       } catch (err) { toast(err?.message || 'Could not update Matsedel', true); }
       return;
+    }
+
+    if (e.target.closest('[data-hl-confirm-shop]') && ui.modal?.kind === 'askShop') {
+      const meal = ui.modal.meal;
+      if (meal?.ingredients?.length && onAddShoppingItems) {
+        const added = await onAddShoppingItems(meal.ingredients, `Hälsa · ${meal.title}`);
+        toast(added ? `Added ${added} ingredient${added === 1 ? '' : 's'} to Inköp ✓` : 'All ingredients are already on Inköp');
+      }
+      ui.modal = null;
+      return paint();
     }
 
     const shopMeal = e.target.closest('[data-hl-shop-meal]');
