@@ -387,8 +387,10 @@ function bindDlgViewport(d) {
   vvCleanup = () => { visualViewport?.removeEventListener('resize', on); visualViewport?.removeEventListener('scroll', onPan); removeEventListener('resize', on); d.removeEventListener('focusin', on); vvCleanup = null; };
 }
 
-const TIME_PRESETS = ['08:00', '09:00', '10:00', '12:00', '13:00', '15:00', '17:00', '18:00', '19:00', '20:00'];
+const TIME_PRESETS = ['08:00', '09:00', '10:00', '12:00', '15:00', '17:00', '18:00', '19:00', '20:00'];
+const HOUR_ORDER = [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 0, 1, 2, 3, 4, 5];
 const MIN_STEPS = [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55];
+const END_DURATIONS = [[30, '+30 min'], [60, '+1 tim'], [90, '+1,5 tim'], [120, '+2 tim'], [180, '+3 tim']];
 const MONTHS_SHORT = ['jan', 'feb', 'mar', 'apr', 'maj', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec'];
 const MONTHS_LONG = ['januari', 'februari', 'mars', 'april', 'maj', 'juni', 'juli', 'augusti', 'september', 'oktober', 'november', 'december'];
 const DAYS_SHORT = ['mån', 'tis', 'ons', 'tor', 'fre', 'lör', 'sön'];
@@ -419,61 +421,81 @@ function setTpick(el, v) {
   btn?.classList.toggle('empty', !v); btn?.setAttribute('aria-label', tpickLabel(el.dataset.tpick, v));
 }
 
-function openTimeSheet(root, tpickEl, { onChange, onDone } = {}) {
+function openTimeSheet(root, tpickEl, { onChange, onDone, getStart } = {}) {
   const hid = $('input[type=hidden]', tpickEl);
   const btn = $('.tpick-btn', tpickEl);
+  const isEnd = tpickEl.dataset.tpick === 'end';
   const title = tpickTitle(tpickEl.dataset.tpick);
-  let draft = hid.value && /^\d{2}:\d{2}$/.test(hid.value) ? hid.value : nextHalfHour();
+  const startRef = isEnd ? (getStart?.() || '') : '';
+  let draft = hid.value && /^\d{2}:\d{2}$/.test(hid.value)
+    ? hid.value
+    : (startRef ? addMinsHm(startRef, 60) : nextHalfHour());
 
   // stäng eventuell öppen sheet
-  root.querySelectorAll('.tsheet').forEach(x => x.remove());
+  (root.closest('dialog') || root).querySelectorAll('.tsheet').forEach(x => x.remove());
   root.querySelectorAll('.tpick-btn[aria-expanded=true]').forEach(b => b.setAttribute('aria-expanded', 'false'));
   btn.setAttribute('aria-expanded', 'true');
+
+  const quickHtml = isEnd && startRef
+    ? END_DURATIONS.map(([add, lab]) => {
+        const res = addMinsHm(startRef, add);
+        return `<button type="button" class="chipbtn" data-t="${res}" aria-pressed="false">${lab} <small>${res}</small></button>`;
+      }).join('')
+    : TIME_PRESETS.map(t => `<button type="button" class="chipbtn" data-t="${t}" aria-pressed="false">${t}</button>`).join('');
 
   const sheet = document.createElement('div');
   sheet.className = 'tsheet';
   sheet.innerHTML = `<div class="tsheet-bg" data-ts-close></div>
     <div class="tsheet-panel" role="dialog" aria-modal="true" aria-label="${title}" tabindex="-1">
       <header class="tsheet-h">
-        <div><span class="tsheet-kicker">${title}</span><div class="tsheet-big" data-ts-big aria-live="polite">${draft}</div></div>
+        <div class="tsheet-readout">
+          <span class="tsheet-kicker">${title}</span>
+          <div class="tsheet-big-row">
+            <button type="button" class="tsheet-step" data-ts-nudge="-15" aria-label="15 minuter tidigare">−15</button>
+            <div class="tsheet-big" data-ts-big aria-live="polite">${draft}</div>
+            <button type="button" class="tsheet-step" data-ts-nudge="15" aria-label="15 minuter senare">+15</button>
+          </div>
+        </div>
         <button type="button" class="round" data-ts-close aria-label="Stäng">${icon('x')}</button>
       </header>
-      <div class="tsheet-presets" role="group" aria-label="Vanliga tider">${TIME_PRESETS.map(t => `<button type="button" class="chipbtn" data-t="${t}" aria-pressed="false">${t}</button>`).join('')}</div>
-      <div class="tsheet-cols">
-        <div class="tsheet-col" data-kind="h" role="group" aria-label="Timme">
-          ${Array.from({ length: 24 }, (_, h) => `<button type="button" class="tsheet-opt" data-h="${h}" aria-pressed="false">${pad2(h)}</button>`).join('')}
+      <div class="tsheet-body">
+        <div class="tsheet-sec">
+          <span class="tsheet-lbl">${isEnd && startRef ? `Snabbval från ${startRef}` : 'Snabbval (1 tryck)'}</span>
+          <div class="tsheet-presets" role="group" aria-label="Snabbval">${quickHtml}</div>
         </div>
-        <div class="tsheet-col" data-kind="m" role="group" aria-label="Minut">
-          ${MIN_STEPS.map(m => `<button type="button" class="tsheet-opt" data-m="${m}" aria-pressed="false">${pad2(m)}</button>`).join('')}
+        <div class="tsheet-sec">
+          <span class="tsheet-lbl">Timme</span>
+          <div class="tsheet-grid tsheet-hours" role="group" aria-label="Timme">
+            ${HOUR_ORDER.map(h => `<button type="button" class="tsheet-cell" data-h="${h}" aria-pressed="false">${pad2(h)}</button>`).join('')}
+          </div>
+        </div>
+        <div class="tsheet-sec">
+          <span class="tsheet-lbl">Minut</span>
+          <div class="tsheet-grid tsheet-mins" role="group" aria-label="Minut">
+            ${MIN_STEPS.map(m => `<button type="button" class="tsheet-cell ${m % 15 === 0 ? 'qtr' : ''}" data-m="${m}" aria-pressed="false">:${pad2(m)}</button>`).join('')}
+          </div>
         </div>
       </div>
       <footer class="tsheet-f">
         <button type="button" class="ghost" data-ts-clear>Rensa</button>
         <span class="sp"></span>
-        <button type="button" class="primary" data-ts-ok>Klar</button>
+        <button type="button" class="primary" data-ts-ok>Klar · ${draft}</button>
       </footer>
     </div>`;
-  // append inside dialog so it layers above the form sheet
   (root.closest('dialog') || root).appendChild(sheet);
 
   const big = $('[data-ts-big]', sheet);
+  const okBtn = $('[data-ts-ok]', sheet);
   const paint = () => {
     big.textContent = draft || '—:—';
+    if (okBtn) okBtn.textContent = draft ? `Klar · ${draft}` : 'Klar';
     const h = draft ? +draft.slice(0, 2) : -1, m = draft ? +draft.slice(3, 5) : -1;
-    const mark = (b, on) => { b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); };
+    const mark = (b, on) => { b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); };
     sheet.querySelectorAll('[data-h]').forEach(b => mark(b, +b.dataset.h === h));
     sheet.querySelectorAll('[data-m]').forEach(b => mark(b, +b.dataset.m === m));
     sheet.querySelectorAll('.tsheet-presets [data-t]').forEach(b => mark(b, b.dataset.t === draft));
-    const hc = sheet.querySelector(`[data-h="${h}"]`);
-    const mc = sheet.querySelector(`[data-m="${m}"]`);
-    for (const el of [hc, mc]) {
-      const col = el?.closest('.tsheet-col');
-      if (!col) continue;
-      // offsetTop påverkas inte av dialogens skalanimation (det gör getBoundingClientRect), och behöver ingen väntan på nästa bildruta
-      col.scrollTop = el.offsetTop - (col.clientHeight - el.offsetHeight) / 2;
-    }
   };
-  const setDraft = v => { draft = v || ''; paint(); };
+  const setDraft = v => { draft = v || ''; paint(); buzz(6); };
   const close = () => { if (!sheet.isConnected) return; sheet.remove(); btn.setAttribute('aria-expanded', 'false'); try { btn.focus({ preventScroll: true }); } catch {} };
   sheet.closeSheet = close; // används av dialogens Esc/bakåt-hantering
   const apply = v => {
@@ -485,15 +507,29 @@ function openTimeSheet(root, tpickEl, { onChange, onDone } = {}) {
   };
 
   sheet.addEventListener('click', e => {
+    e.stopPropagation();
     if (e.target.closest('[data-ts-close]')) { close(); return; }
     if (e.target.closest('[data-ts-ok]')) { apply(draft); return; }
     if (e.target.closest('[data-ts-clear]')) { apply(''); return; }
-    const t = e.target.closest('[data-t],[data-h],[data-m]');
-    if (!t) return;
-    if (t.dataset.t) { setDraft(t.dataset.t); return; }
-    const cur = draft && /^\d{2}:\d{2}$/.test(draft) ? draft : nextHalfHour();
-    if (t.dataset.h != null) setDraft(hmOf(+t.dataset.h, +cur.slice(3, 5)));
-    if (t.dataset.m != null) setDraft(hmOf(+cur.slice(0, 2), +t.dataset.m));
+    const nudge = e.target.closest('[data-ts-nudge]');
+    if (nudge) {
+      const base = draft && /^\d{2}:\d{2}$/.test(draft) ? draft : nextHalfHour();
+      setDraft(addMinsHm(base, Number(nudge.dataset.tsNudge)));
+      return;
+    }
+    const preset = e.target.closest('[data-t]');
+    if (preset) { apply(preset.dataset.t); return; }
+    const hBtn = e.target.closest('[data-h]');
+    if (hBtn) {
+      const cur = draft && /^\d{2}:\d{2}$/.test(draft) ? draft : '09:00';
+      setDraft(hmOf(+hBtn.dataset.h, +cur.slice(3, 5)));
+      return;
+    }
+    const mBtn = e.target.closest('[data-m]');
+    if (mBtn) {
+      const cur = draft && /^\d{2}:\d{2}$/.test(draft) ? draft : nextHalfHour();
+      setDraft(hmOf(+cur.slice(0, 2), +mBtn.dataset.m));
+    }
   });
   // Esc/bakåt stänger bara tidväljaren (se dialogens cancel-hanterare); stoppa också bakgrundsklick från att stänga formuläret
   sheet.addEventListener('pointerdown', e => e.stopPropagation());
@@ -507,16 +543,16 @@ function openTimeSheet(root, tpickEl, { onChange, onDone } = {}) {
   });
   paint();
   try { $('.tsheet-panel', sheet).focus({ preventScroll: true }); } catch {}
-  syncDlgHeight();
+  syncDlgHeight(false);
   return sheet;
 }
 
-function bindTimePickers(root, { onChange } = {}) {
+function bindTimePickers(root, { onChange, getStart } = {}) {
   root.querySelectorAll('[data-tpick]').forEach(el => {
     const btn = $('.tpick-btn', el);
     btn.onclick = e => {
       e.preventDefault(); e.stopPropagation();
-      openTimeSheet(root, el, { onChange });
+      openTimeSheet(root, el, { onChange, getStart });
     };
   });
 }
@@ -1119,6 +1155,7 @@ function eventDlg(ev = {}, date) {
   bindDatePick(d);
   let prevStart = start;
   bindTimePickers(d, {
+    getStart: () => startHid.value,
     onChange: (name, value) => {
       if (name === 'start') {
         // Ny starttid på eller efter sluttiden: flytta sluttiden en timme fram – men rör inte en sluttid som medvetet låg på nästa dag.
