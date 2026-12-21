@@ -148,3 +148,139 @@ async function roseAndRoot(req,u) {
     return new Response(JSON.stringify({error:'Rose & Root service temporarily unavailable.'}),{status:502,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}});
   }
 }
+
+// /api/health/ingest — tar emot synk från Android Health Connect (t.ex. HC Webhook, Tasker, MacroDroid) eller JSON.
+// Autentiseras med personlig 256-bitars token (Bearer, X-Health-Token eller ?token=) via SECURITY DEFINER RPC i Supabase.
+const MAX_HEALTH_BODY = 2 * 1024 * 1024;
+const hlDayInSe = ts => {
+  if (!ts) return '';
+  if (typeof ts === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(ts.trim())) return ts.trim();
+  const d = new Date(ts); if (Number.isNaN(d.getTime())) return '';
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Stockholm', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+};
+const hlNum = v => { if (v === '' || v == null || typeof v === 'boolean') return null; const n = Number(String(v).replace(',', '.')); return Number.isFinite(n) ? n : null; };
+const hlWeightKg = r => {
+  if (r == null) return null;
+  if (typeof r === 'number') return r;
+  const kg = hlNum(r.weight_kg ?? r.weightKg ?? r.inKilograms ?? r.kilograms); if (kg != null) return kg;
+  const lb = hlNum(r.weight_lbs ?? r.inPounds ?? r.pounds); if (lb != null) return lb * 0.45359237;
+  const g = hlNum(r.inGrams ?? r.grams); if (g != null) return g / 1000;
+  const val = hlNum(r.weight ?? r.value ?? r.mass); if (val == null) return null;
+  const u = String(r.unit || '').toLowerCase();
+  if (u.includes('lb') || u.includes('pound')) return val * 0.45359237;
+  if (u === 'g' || u.includes('gram')) return val / 1000;
+  return val > 400 ? val / 1000 : val;
+};
+const hlSleepMin = s => {
+  const dm = hlNum(s.duration_minutes ?? s.durationMinutes ?? s.sleep_min ?? s.sleepMin); if (dm != null) return dm;
+  const hr = hlNum(s.sleep_hours ?? s.sleepHours ?? s.hours); if (hr != null) return hr * 60;
+  const st = Date.parse(s.start_time ?? s.startTime ?? ''), en = Date.parse(s.end_time ?? s.endTime ?? '');
+  if (!Number.isFinite(st) || !Number.isFinite(en) || en <= st) return null;
+  if (Array.isArray(s.stages) && s.stages.length) {
+    let ms = 0;
+    for (const g of s.stages) {
+      const k = String(g.stage ?? g.type ?? '').toUpperCase();
+      if (k === 'AWAKE' || k === 'AWAKE_IN_BED' || k === 'OUT_OF_BED' || k === '1' || k === '3') continue;
+      const gs = Date.parse(g.start_time ?? g.startTime ?? ''), ge = Date.parse(g.end_time ?? g.endTime ?? '');
+      if (Number.isFinite(gs) && Number.isFinite(ge) && ge > gs) ms += (ge - gs);
+    }
+    if (ms > 0) return ms / 60000;
+  }
+  return (en - st) / 60000;
+};
+function normalizeHealthIngest(payload) {
+  if (!payload || typeof payload !== 'object') return [];
+  const byDay = new Map();
+  const bucket = day => {
+    if (!day) return null;
+    let b = byDay.get(day);
+    if (!b) { b = { day, steps: 0, hasSteps: false, sleep: 0, hasSleep: false, rhr: [], hr: [], weight: null, wt: -1 }; byDay.set(day, b); }
+    return b;
+  };
+  const flat = Array.isArray(payload) ? payload
+    : Array.isArray(payload.days) ? payload.days
+    : Array.isArray(payload.records) ? payload.records
+    : (payload.day || payload.date || (payload.steps != null && !Array.isArray(payload.steps)) || payload.sleep_min != null || payload.sleep_hours != null || payload.resting_hr != null || payload.weight_kg != null) ? [payload] : [];
+  for (const r of flat) {
+    if (!r || typeof r !== 'object') continue;
+    const b = bucket(hlDayInSe(r.day || r.date || r.time || r.timestamp || new Date().toISOString()));
+    if (!b) continue;
+    const st = hlNum(r.steps ?? r.step_count); if (st != null && st >= 0 && st <= 250000) { b.steps = Math.round(st); b.hasSteps = true; }
+    const sl = hlNum(r.sleep_min ?? r.sleepMin) ?? (hlNum(r.sleep_hours ?? r.sleepHours) != null ? hlNum(r.sleep_hours ?? r.sleepHours) * 60 : null);
+    if (sl != null && sl >= 0 && sl <= 1440) { b.sleep = Math.round(sl); b.hasSleep = true; }
+    const hr = hlNum(r.resting_hr ?? r.restingHr ?? r.resting_heart_rate ?? r.rhr); if (hr != null && hr >= 25 && hr <= 220) b.rhr.push(hr);
+    const w = hlWeightKg(r); if (w != null && w >= 20 && w <= 350) { b.weight = Number(w.toFixed(2)); b.wt = Date.now(); }
+  }
+  const root = payload.data && typeof payload.data === 'object' && !Array.isArray(payload.data) ? payload.data : payload;
+  for (const s of (Array.isArray(root.steps) ? root.steps : Array.isArray(root.StepsRecord) ? root.StepsRecord : [])) {
+    const b = bucket(hlDayInSe(s.end_time ?? s.endTime ?? s.start_time ?? s.startTime ?? s.date ?? s.day));
+    const c = hlNum(s.count ?? s.steps ?? s.value); if (b && c != null && c >= 0) { b.steps += Math.round(c); b.hasSteps = true; }
+  }
+  for (const s of (Array.isArray(root.sleep) ? root.sleep : Array.isArray(root.sleep_sessions) ? root.sleep_sessions : Array.isArray(root.SleepSessionRecord) ? root.SleepSessionRecord : [])) {
+    const b = bucket(hlDayInSe(s.end_time ?? s.endTime ?? s.date ?? s.day ?? s.start_time ?? s.startTime));
+    const m = hlSleepMin(s); if (b && m != null && m > 0 && m <= 1440) { b.sleep += Math.round(m); b.hasSleep = true; }
+  }
+  for (const h of (Array.isArray(root.resting_heart_rate) ? root.resting_heart_rate : Array.isArray(root.RestingHeartRateRecord) ? root.RestingHeartRateRecord : [])) {
+    const b = bucket(hlDayInSe(h.time ?? h.timestamp ?? h.date ?? h.day));
+    const v = hlNum(h.beats_per_minute ?? h.beatsPerMinute ?? h.bpm ?? h.value); if (b && v != null && v >= 25 && v <= 220) b.rhr.push(v);
+  }
+  for (const h of (Array.isArray(root.heart_rate) ? root.heart_rate : Array.isArray(root.HeartRateRecord) ? root.HeartRateRecord : [])) {
+    if (Array.isArray(h.samples)) {
+      for (const sm of h.samples) {
+        const b = bucket(hlDayInSe(sm.time ?? h.start_time ?? h.startTime));
+        const v = hlNum(sm.beats_per_minute ?? sm.beatsPerMinute ?? sm.bpm); if (b && v != null && v >= 25 && v <= 220) b.hr.push(v);
+      }
+    } else {
+      const b = bucket(hlDayInSe(h.time ?? h.timestamp ?? h.date ?? h.day));
+      const v = hlNum(h.beats_per_minute ?? h.beatsPerMinute ?? h.bpm ?? h.value); if (b && v != null && v >= 25 && v <= 220) b.hr.push(v);
+    }
+  }
+  for (const w of (Array.isArray(root.weight) ? root.weight : Array.isArray(root.WeightRecord) ? root.WeightRecord : [])) {
+    const ts = Date.parse(w.time ?? w.timestamp ?? w.date ?? '') || 0;
+    const b = bucket(hlDayInSe(w.time ?? w.timestamp ?? w.date ?? w.day));
+    const kg = hlWeightKg(w); if (b && kg != null && kg >= 20 && kg <= 350 && ts >= b.wt) { b.weight = Number(kg.toFixed(2)); b.wt = ts; }
+  }
+  const out = [];
+  for (const b of byDay.values()) {
+    const row = { day: b.day };
+    if (b.hasSteps && b.steps <= 250000) row.steps = Math.round(b.steps);
+    if (b.hasSleep && b.sleep <= 1440) row.sleep_min = Math.round(b.sleep);
+    if (b.rhr.length) row.resting_hr = Math.round(b.rhr.reduce((a, x) => a + x, 0) / b.rhr.length);
+    else if (b.hr.length) { const s = b.hr.slice().sort((a, x) => a - x); row.resting_hr = Math.round(s[Math.floor(s.length * 0.1)]); }
+    if (b.weight != null) row.weight_kg = b.weight;
+    if (row.steps != null || row.sleep_min != null || row.resting_hr != null || row.weight_kg != null) out.push(row);
+  }
+  return out.sort((a, b) => a.day.localeCompare(b.day)).slice(-180);
+}
+
+async function healthIngest(req, u) {
+  if (req.method !== 'POST') return new Response(null, { status: 405, headers: { Allow: 'POST' } });
+  const auth = req.headers.get('Authorization') || '';
+  const bearer = /^Bearer\s+(\S+)$/i.exec(auth)?.[1] || '';
+  const token = (bearer || req.headers.get('X-Health-Token') || u.searchParams.get('token') || '').trim();
+  if (token.length < 24) return J('unauthorized', 401);
+  let buf;
+  try { buf = await readCapped(req, MAX_HEALTH_BODY); } catch (e) { return J(e?.name === 'TooLarge' ? 'payload too large' : 'bad body', e?.name === 'TooLarge' ? 413 : 400); }
+  let body;
+  try { body = buf.length ? JSON.parse(new TextDecoder().decode(buf)) : {}; } catch { return J('invalid json', 400); }
+  const rows = normalizeHealthIngest(body);
+  const src = String(body?.source || body?.app || 'health_connect').slice(0, 60);
+  try {
+    const r = await fetch(`${SB_URL}/rest/v1/rpc/ingest_health_daily`, {
+      method: 'POST',
+      headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ p_token: token, p_rows: rows, p_source: src }),
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!r.ok) {
+      const err = await r.json().catch(() => ({}));
+      const msg = String(err?.message || err?.error || '');
+      if (r.status === 401 || r.status === 403 || /unauthorized|28000/i.test(msg)) return J('unauthorized', 401);
+      return J('ingest failed', 502);
+    }
+    const data = await r.json();
+    return new Response(JSON.stringify({ ...data, source: src }), { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
+  } catch {
+    return J('upstream unavailable', 502);
+  }
+}

@@ -10,6 +10,7 @@ import { weather, loadWeather, wxIcon, wxText, deg, num, weatherPlace } from './
 import { transit, loadTransit } from './transit.js';
 import { mountFinanceView } from './finance/view.js';
 import { mountGardenView } from './garden/view.js';
+import { mountHealthView } from './health/view.js';
 import { EK_PHASES, monthlyPlan, oneoffPlan, phaseDone, isEkSource } from './finance/schedule.js';
 
 // Fasta färger per person (styrs av CSS-klasserna p-niklas/p-sambo/p-gemensamt)
@@ -21,8 +22,8 @@ const $ = (s, r = document) => r.querySelector(s);
 const S = { view: 'hem', lastMainView: 'hem', week: thisMonday(), data: {}, loaded: false, filter: new Set(Object.keys(P)), feeds: [], feedErr: [], feedStatus: {}, feedsLoading: false, showPast: false, open: new Set() };
 const keepOpen = k => `data-keep="${k}"${S.open.has(k) ? ' open' : ''}`;
 const CORE_VIEWS = [['hem', 'home', 'Hem'], ['kalender', 'calendar', 'Kalender'], ['todo', 'checksq', 'Att göra'], ['matsedel', 'meal', 'Matsedel'], ['recept', 'book', 'Recept'], ['inkop', 'cart', 'Inköp']];
-const VIEWS = [...CORE_VIEWS, ['vaxter', 'plant', 'Rose & Root'], ['ekonomi', 'wallet', 'Ekonomi']];
-let ekApp = null, ekActive = false, rrApp = null, rrActive = false;
+const VIEWS = [...CORE_VIEWS, ['vaxter', 'plant', 'Rose & Root'], ['halsa', 'pulse', 'Hälsa'], ['ekonomi', 'wallet', 'Ekonomi']];
+let ekApp = null, ekActive = false, rrApp = null, rrActive = false, hlApp = null, hlActive = false;
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const isPhone = () => matchMedia('(max-width: 820px)').matches;
 const SRC = { icloud: ['apple', 'iPhone-kalendern'], personalkollen: ['briefcase', 'Personalkollen'], google: ['calendar', 'Google Kalender'], outlook: ['calendar', 'Outlook'], other: ['link', 'den ursprungliga kalendern'] };
@@ -583,11 +584,13 @@ function shell() {
     ${CORE_VIEWS.map(([k, i, l]) => `<button data-view="${k}">${icon(i)}<small>${l}</small></button>`).join('')}
     <div class="nav-sep" aria-hidden="true"></div>
     <button class="nav-rr" data-view="vaxter">${icon('plant')}<small>Rose &amp; Root</small></button>
+    <button class="nav-hl" data-view="halsa">${icon('pulse')}<small>Hälsa</small></button>
     <button class="nav-ek" data-view="ekonomi">${icon('wallet')}<small>Ekonomi</small></button>
     <div class="nav-foot"><button id="theme" class="nav-mini"></button><button id="settings" class="nav-mini" aria-label="Inställningar" title="Inställningar">${icon('settings')}</button></div></nav>
-  <header class="mbar"><div><div class="m-date" id="mdate"></div><h1 class="m-title" id="mtitle"></h1></div><div class="m-act"><button id="ek-top" class="ek-pill" type="button" aria-label="Växla till Ekonomi">${icon('wallet')}<span>Ekonomi</span></button><button id="rr-top" class="rr-pill" type="button" aria-label="Växla till Rose &amp; Root">${icon('plant')}<span>Rose &amp; Root</span></button><button id="theme2" class="round"></button><button id="settings2" class="round" aria-label="Inställningar">${icon('settings')}</button></div></header>
+  <header class="mbar"><div><div class="m-date" id="mdate"></div><h1 class="m-title" id="mtitle"></h1></div><div class="m-act"><button id="hl-top" class="hl-pill" type="button" aria-label="Växla till Hälsa">${icon('pulse')}<span>Hälsa</span></button><button id="ek-top" class="ek-pill" type="button" aria-label="Växla till Ekonomi">${icon('wallet')}<span>Ekonomi</span></button><button id="rr-top" class="rr-pill" type="button" aria-label="Växla till Rose &amp; Root">${icon('plant')}<span>Rose &amp; Root</span></button><button id="theme2" class="round"></button><button id="settings2" class="round" aria-label="Inställningar">${icon('settings')}</button></div></header>
   <main id="main" tabindex="-1"></main>
   <section id="rr-host" class="rr-host" hidden aria-label="Rose &amp; Root"></section>
+  <section id="hl-host" class="hl-host" hidden aria-label="Hälsa"></section>
   <section id="ek-host" class="ek-host" hidden aria-label="Ekonomi"></section>
   <button class="fab" id="fab" aria-label="Lägg till">${icon('plus')}</button>
   <div id="net" class="net" hidden role="status">${icon('wifioff')}<span>Offline – visar senast sparade data</span></div>
@@ -596,11 +599,14 @@ function shell() {
   const cycle = () => { const o = ['auto', 'light', 'dark']; localStorage.setItem('fs-theme', o[(o.indexOf(themePref()) + 1) % 3]); applyTheme(); toast(THEME_TXT[themePref()]); };
   $('#theme').onclick = cycle; $('#theme2').onclick = cycle; $('#settings').onclick = settings; $('#settings2').onclick = settings;
   $('#rr-top').onclick = () => go(S.view === 'vaxter' ? (S.lastMainView || 'hem') : 'vaxter');
+  $('#hl-top').onclick = () => go(S.view === 'halsa' ? (S.lastMainView || 'hem') : 'halsa');
   $('#ek-top').onclick = () => go(S.view === 'ekonomi' ? (S.lastMainView || 'hem') : 'ekonomi');
   ekActive = false;
   ekApp = mountFinanceView($('#ek-host'), store, { toast, icon, esc, onMonthly: syncEkMonthly, onOneoff: syncEkOneoff, onLoaded: ensureEkOneoffTodos });
   rrActive = false;
   rrApp = mountGardenView($('#rr-host'), store, { toast, icon, esc, celebrate, onAddShopping: rrAddShopping, onSyncTaskTodo: rrSyncTaskTodo, onRemoveTaskTodo: rrRemoveTaskTodo });
+  hlActive = false;
+  hlApp = mountHealthView($('#hl-host'), store, { toast, icon, esc, celebrate });
   $('#fab').onclick = addMenu; $('#night').onclick = wake;
   // Omritningar hoppas över medan en dialog är öppen – ta igen dem när den stängs.
   // close-händelsen kommer asynkront: har en ny dialog redan öppnats (t.ex. Lägg till → Händelse) ska dess bindningar inte städas bort.
@@ -619,14 +625,15 @@ function go(v) {
   if (v === S.view) {
     if (v === 'ekonomi') $('#ek-host')?.scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' });
     else if (v === 'vaxter') $('#rr-host')?.scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' });
+    else if (v === 'halsa') $('#hl-host')?.scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' });
     else $('#main').scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' });
     return;
   }
   if (S.view === 'ekonomi' && v !== 'ekonomi') { ekActive = false; ekApp?.lock(); }
-  if (v !== 'vaxter' && v !== 'ekonomi') S.lastMainView = v;
+  if (v !== 'vaxter' && v !== 'ekonomi' && v !== 'halsa') S.lastMainView = v;
   S.view = v; S.open.clear(); if (v !== 'kalender') S.showPast = false;
-  if (document.startViewTransition && !reduceMotion && v !== 'vaxter' && v !== 'ekonomi') document.startViewTransition(() => render()); else render();
-  if (v !== 'vaxter' && v !== 'ekonomi') $('#main').scrollTop = 0;
+  if (document.startViewTransition && !reduceMotion && v !== 'vaxter' && v !== 'ekonomi' && v !== 'halsa') document.startViewTransition(() => render()); else render();
+  if (v !== 'vaxter' && v !== 'ekonomi' && v !== 'halsa') $('#main').scrollTop = 0;
 }
 let lastMin = '', tickTimer;
 function tick() {
@@ -710,20 +717,25 @@ function render(animate = true) {
   const m = $('#main'); if (!m || touchDrag) return;
   const isRR = S.view === 'vaxter';
   const isEK = S.view === 'ekonomi';
+  const isHL = S.view === 'halsa';
   const appEl = $('#app'); if (appEl) appEl.dataset.view = S.view;
   document.querySelectorAll('.nav [data-view]').forEach(b => { const on = b.dataset.view === S.view; b.classList.toggle('on', on); on ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); });
   const rrTop = $('#rr-top'); if (rrTop) { rrTop.classList.toggle('on', isRR); rrTop.setAttribute('aria-pressed', String(isRR)); rrTop.innerHTML = isRR ? `${icon('left')}<span>Familjen</span>` : `${icon('plant')}<span>Rose &amp; Root</span>`; rrTop.setAttribute('aria-label', isRR ? 'Tillbaka till Familjeskärmen' : 'Öppna Rose & Root'); }
+  const hlTop = $('#hl-top'); if (hlTop) { hlTop.classList.toggle('on', isHL); hlTop.setAttribute('aria-pressed', String(isHL)); hlTop.innerHTML = isHL ? `${icon('left')}<span>Familjen</span>` : `${icon('pulse')}<span>Hälsa</span>`; hlTop.setAttribute('aria-label', isHL ? 'Tillbaka till Familjeskärmen' : 'Öppna Hälsa'); }
   const ekTop = $('#ek-top'); if (ekTop) { ekTop.classList.toggle('on', isEK); ekTop.setAttribute('aria-pressed', String(isEK)); ekTop.innerHTML = isEK ? `${icon('left')}<span>Familjen</span>` : `${icon('wallet')}<span>Ekonomi</span>`; ekTop.setAttribute('aria-label', isEK ? 'Tillbaka till Familjeskärmen' : 'Öppna Ekonomi'); }
   const title = VIEWS.find(v => v[0] === S.view)[2]; if ($('#mtitle')) $('#mtitle').textContent = S.view === 'hem' ? greeting() : title;
   document.title = (S.view === 'hem' ? '' : title + ' · ') + 'Familjeskärmen';
-  const host = $('#rr-host'), ekHost = $('#ek-host'), fab = $('#fab');
+  const host = $('#rr-host'), hlHost = $('#hl-host'), ekHost = $('#ek-host'), fab = $('#fab');
   if (host) host.hidden = !isRR;
+  if (hlHost) hlHost.hidden = !isHL;
   if (ekHost) ekHost.hidden = !isEK;
-  m.hidden = isRR || isEK;
-  if (fab) fab.hidden = isRR || isEK;
+  m.hidden = isRR || isEK || isHL;
+  if (fab) fab.hidden = isRR || isEK || isHL;
   if (!isEK && ekActive) { ekActive = false; ekApp?.lock(); }
   if (!isRR && rrActive) rrActive = false;
+  if (!isHL && hlActive) hlActive = false;
   if (isRR) { if (!rrActive) { rrActive = true; rrApp?.open(); } return; }
+  if (isHL) { if (!hlActive) { hlActive = true; hlApp?.open(); } return; }
   if (isEK) { if (!ekActive) { ekActive = true; ekApp?.open(); } return; }
   const st = m.scrollTop; const keep = !animate; const sx = keep ? [...m.querySelectorAll('[data-keep-scroll]')].map(x => x.scrollTop) : [];
   m.className = 'view-' + S.view + (animate && !reduceMotion ? ' enter' : '');
