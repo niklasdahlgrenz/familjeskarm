@@ -177,3 +177,23 @@ alter table public.todos add column if not exists due_date date;
 alter table public.todos add column if not exists source text;
 create index if not exists todos_due_date_idx on public.todos(due_date) where due_date is not null;
 create unique index if not exists todos_source_key on public.todos(source) where source is not null;
+
+-- 007: Rose & Root (inbyggd trädgårdsflik: växter, skötsellogg, berättelser, uppgifter, fika & bloom)
+create table if not exists public.garden_state (
+  id text primary key default 'main',
+  plants jsonb not null default '[]'::jsonb,
+  profiles jsonb not null default '[]'::jsonb,
+  logs jsonb not null default '[]'::jsonb,
+  entries jsonb not null default '[]'::jsonb,
+  tasks jsonb not null default '[]'::jsonb,
+  fika jsonb,
+  bloom jsonb not null default '{}'::jsonb,
+  updated_at timestamptz not null default now()
+);
+alter table public.garden_state enable row level security;
+revoke all on public.garden_state from anon;
+grant select, insert, update, delete on public.garden_state to authenticated;
+drop policy if exists household_all on public.garden_state;
+create policy household_all on public.garden_state for all to authenticated using ((select public.is_household())) with check ((select public.is_household()));
+do $$ begin if not exists (select 1 from pg_publication_tables where pubname='supabase_realtime' and schemaname='public' and tablename='garden_state') then
+  alter publication supabase_realtime add table public.garden_state; end if; end $$;

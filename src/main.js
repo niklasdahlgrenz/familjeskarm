@@ -9,6 +9,7 @@ import { weather, loadWeather, wxIcon, wxText, deg, num, weatherPlace } from './
 
 import { transit, loadTransit } from './transit.js';
 import { mountFinanceView } from './finance/view.js';
+import { mountGardenView } from './garden/view.js';
 import { EK_PHASES, monthlyPlan, oneoffPlan, phaseDone, isEkSource } from './finance/schedule.js';
 
 // Fasta färger per person (styrs av CSS-klasserna p-niklas/p-sambo/p-gemensamt)
@@ -21,7 +22,7 @@ const S = { view: 'hem', lastMainView: 'hem', week: thisMonday(), data: {}, load
 const keepOpen = k => `data-keep="${k}"${S.open.has(k) ? ' open' : ''}`;
 const CORE_VIEWS = [['hem', 'home', 'Hem'], ['kalender', 'calendar', 'Kalender'], ['todo', 'checksq', 'Att göra'], ['matsedel', 'meal', 'Matsedel'], ['recept', 'book', 'Recept'], ['inkop', 'cart', 'Inköp']];
 const VIEWS = [...CORE_VIEWS, ['vaxter', 'plant', 'Rose & Root'], ['ekonomi', 'wallet', 'Ekonomi']];
-let ekApp = null, ekActive = false;
+let ekApp = null, ekActive = false, rrApp = null, rrActive = false;
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const isPhone = () => matchMedia('(max-width: 820px)').matches;
 const SRC = { icloud: ['apple', 'iPhone-kalendern'], personalkollen: ['briefcase', 'Personalkollen'], google: ['calendar', 'Google Kalender'], outlook: ['calendar', 'Outlook'], other: ['link', 'den ursprungliga kalendern'] };
@@ -37,11 +38,6 @@ function applyTheme() {
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   document.querySelectorAll('meta[name=theme-color]').forEach(m => { const md = m.getAttribute('media') || ''; if (md.includes('dark')) m.setAttribute('content', '#0b0f17'); else if (md.includes('light')) m.setAttribute('content', '#f6f2ec'); else m.setAttribute('content', dark ? '#0b0f17' : '#f6f2ec'); });
   for (const b of [$('#theme'), $('#theme2')]) if (b) { b.innerHTML = icon(pref === 'auto' ? 'auto' : pref === 'dark' ? 'moon' : 'sun'); b.title = THEME_TXT[pref]; b.setAttribute('aria-label', THEME_TXT[pref] + ' – tryck för att byta'); }
-  syncRoseTheme(dark ? 'dark' : 'light');
-}
-function syncRoseTheme(theme) {
-  const f = $('#rr-host iframe');
-  if (f?.contentWindow) { try { f.contentWindow.postMessage({ type: 'fs-theme', theme }, location.origin); } catch {} }
 }
 applyTheme();
 
@@ -100,6 +96,35 @@ async function syncEkMonthly(month, checks) {
 async function syncEkOneoff(id, done) {
   const td = (S.data.todos || []).find(x => x.source === `ek:o:${id}`);
   if (td && !!td.done !== !!done) { td.done = !!done; await store.update('todos', td.id, { done: !!done }); }
+}
+
+// ---------- Rose & Root ↔ Familjeskärmen (Inköpslista + Kalender-uppgifter)
+const isRrSource = s => typeof s === 'string' && s.startsWith('rr:t:');
+async function rrAddShopping(item) {
+  const title = String(item || '').trim();
+  if (!title) return;
+  const have = (S.data.shopping_items || []).some(x => !x.done && x.title.toLowerCase() === title.toLowerCase());
+  if (have) return toast(`${title} is already on the shopping list`);
+  await store.add('shopping_items', { title, done: false, person: 'gemensamt', source: 'Rose & Root' });
+  toast(`Added "${title}" to Inköpslista ✓`);
+}
+async function rrSyncTaskTodo(task) {
+  if (!task?.id || !task.dueDate) return;
+  const src = `rr:t:${task.id}`;
+  const existing = (S.data.todos || []).find(x => x.source === src);
+  if (existing) {
+    if (!!existing.done !== !!task.done) await store.update('todos', existing.id, { done: !!task.done });
+    return;
+  }
+  try {
+    await store.add('todos', { title: `🌿 ${task.title}`, person: 'sambo', done: !!task.done, due_date: task.dueDate, source: src });
+  } catch (err) {
+    if (!/duplicate|23505|unique/i.test(err?.message || err?.code || '')) console.warn('rr todo', err);
+  }
+}
+async function rrRemoveTaskTodo(taskId) {
+  const existing = (S.data.todos || []).find(x => x.source === `rr:t:${taskId}`);
+  if (existing) await store.remove('todos', existing.id);
 }
 
 // ---------- prenumererade kalendrar (endast läsning)
@@ -574,6 +599,8 @@ function shell() {
   $('#ek-top').onclick = () => go(S.view === 'ekonomi' ? (S.lastMainView || 'hem') : 'ekonomi');
   ekActive = false;
   ekApp = mountFinanceView($('#ek-host'), store, { toast, icon, esc, onMonthly: syncEkMonthly, onOneoff: syncEkOneoff, onLoaded: ensureEkOneoffTodos });
+  rrActive = false;
+  rrApp = mountGardenView($('#rr-host'), store, { toast, icon, esc, celebrate, onAddShopping: rrAddShopping, onSyncTaskTodo: rrSyncTaskTodo, onRemoveTaskTodo: rrRemoveTaskTodo });
   $('#fab').onclick = addMenu; $('#night').onclick = wake;
   // Omritningar hoppas över medan en dialog är öppen – ta igen dem när den stängs.
   // close-händelsen kommer asynkront: har en ny dialog redan öppnats (t.ex. Lägg till → Händelse) ska dess bindningar inte städas bort.
@@ -591,7 +618,8 @@ const logo = () => `<svg viewBox="0 0 48 48" class="logo" aria-hidden="true"><de
 function go(v) {
   if (v === S.view) {
     if (v === 'ekonomi') $('#ek-host')?.scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' });
-    else if (v !== 'vaxter') $('#main').scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' });
+    else if (v === 'vaxter') $('#rr-host')?.scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' });
+    else $('#main').scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' });
     return;
   }
   if (S.view === 'ekonomi' && v !== 'ekonomi') { ekActive = false; ekApp?.lock(); }
@@ -678,16 +706,6 @@ const noteActivity = () => { lastTouch = Date.now(); resetIdle(); if (nightActiv
 addEventListener('message', e => { if (e.origin === location.origin && e.data?.type === 'rr-activity') noteActivity(); });
 
 // ---------- rendering
-function ensureRoseFrame() {
-  const host = $('#rr-host'); if (!host || host.querySelector('iframe')) return;
-  const f = document.createElement('iframe');
-  f.className = 'rr-frame';
-  f.src = '/rose-and-root/index.html';
-  f.title = 'Rose & Root';
-  f.setAttribute('allow', 'clipboard-write');
-  f.addEventListener('load', () => syncRoseTheme(document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'));
-  host.appendChild(f);
-}
 function render(animate = true) {
   const m = $('#main'); if (!m || touchDrag) return;
   const isRR = S.view === 'vaxter';
@@ -704,7 +722,8 @@ function render(animate = true) {
   m.hidden = isRR || isEK;
   if (fab) fab.hidden = isRR || isEK;
   if (!isEK && ekActive) { ekActive = false; ekApp?.lock(); }
-  if (isRR) { ensureRoseFrame(); syncRoseTheme(document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'); return; }
+  if (!isRR && rrActive) rrActive = false;
+  if (isRR) { if (!rrActive) { rrActive = true; rrApp?.open(); } return; }
   if (isEK) { if (!ekActive) { ekActive = true; ekApp?.open(); } return; }
   const st = m.scrollTop; const keep = !animate; const sx = keep ? [...m.querySelectorAll('[data-keep-scroll]')].map(x => x.scrollTop) : [];
   m.className = 'view-' + S.view + (animate && !reduceMotion ? ' enter' : '');
@@ -831,7 +850,7 @@ const dueRank = x => !x.due_date ? 1 : x.due_date <= todayIso() ? 0 : 2;
 const todoSort = (a, b) => dueRank(a) - dueRank(b) || (a.due_date || '').localeCompare(b.due_date || '');
 const dueTag = x => { if (!x.due_date) return ''; const t = todayIso(); const late = !x.done && x.due_date < t; const lbl = late ? 'Försenad' : relDay(x.due_date) || shortDate(x.due_date); return `<span class="due ${late ? 'late' : x.due_date === t ? 'now' : ''}">${icon('calendar')}${esc(lbl)}</span>`; };
 const dueTodosOn = (ds, filtered = false) => (S.data.todos || []).filter(x => x.due_date === ds && (!filtered || S.filter.has(pcls(x.person))));
-const dayTodo = (x, late = false, compact = false) => { const ek = isEkSource(x.source); const title = compact && ek ? x.title.replace(/^💰 Ekonomi:\s*/, '💰 ') : x.title; return `<label class="wtd p-${pcls(x.person)} ${x.done ? 'done' : ''} ${late ? 'late' : ''} ${compact ? 'compact' : ''}"><input type="checkbox" class="cb" data-todo="${x.id}" ${x.done ? 'checked' : ''} aria-label="${esc(x.title)}"><span class="cbx">${icon('check')}</span><span class="wtd-t">${esc(title)}${late ? ' <em>· försenad</em>' : ''}</span>${ek && !compact ? `<button type="button" class="wtd-go" data-view-go="ekonomi" aria-label="Öppna Ekonomi" title="Öppna Ekonomi">${icon('wallet')}</button>` : ''}</label>`; };
+const dayTodo = (x, late = false, compact = false) => { const ek = isEkSource(x.source), rr = isRrSource(x.source); const title = compact && ek ? x.title.replace(/^💰 Ekonomi:\s*/, '💰 ') : x.title; return `<label class="wtd p-${pcls(x.person)} ${x.done ? 'done' : ''} ${late ? 'late' : ''} ${compact ? 'compact' : ''}"><input type="checkbox" class="cb" data-todo="${x.id}" ${x.done ? 'checked' : ''} aria-label="${esc(x.title)}"><span class="cbx">${icon('check')}</span><span class="wtd-t">${esc(title)}${late ? ' <em>· försenad</em>' : ''}</span>${ek && !compact ? `<button type="button" class="wtd-go" data-view-go="ekonomi" aria-label="Öppna Ekonomi" title="Öppna Ekonomi">${icon('wallet')}</button>` : rr && !compact ? `<button type="button" class="wtd-go rr" data-view-go="vaxter" aria-label="Öppna Rose &amp; Root" title="Öppna Rose &amp; Root">${icon('plant')}</button>` : ''}</label>`; };
 const todoRow = x => `<label class="row-item ${x.done ? 'done' : ''}"><input type="checkbox" class="cb" data-todo="${x.id}" ${x.done ? 'checked' : ''}><span class="cbx">${icon('check')}</span><span class="t">${esc(x.title)}${dueTag(x)}</span>${avatar(x.person)}<button class="del" data-del="todos:${x.id}" aria-label="Ta bort ${esc(x.title)}">${icon('x')}</button></label>`;
 
 // ----- Kalender
@@ -1194,7 +1213,7 @@ document.addEventListener('change', e => {
   const done = e.target.checked, tbl = t ? 'todos' : 'shopping_items', id = t || s;
   document.querySelectorAll(`[data-${t ? 'todo' : 'shop'}="${id}"]`).forEach(cb => { cb.checked = done; const row = cb.closest('.row-item,.wtd'); row?.classList.toggle('done', done); if (done) row?.classList.add('pop'); });
   const rec = (S.data[tbl] || []).find(x => x.id === id); if (rec) rec.done = done; // optimistiskt, så att en omritning inte visar gammalt läge
-  setTimeout(async () => { try { await store.update(tbl, id, { done }); if (rec && isEkSource(rec.source)) ekApp?.applyTodoCheck(rec.source, done).catch(err => console.warn('ek sync', err)); } catch (err) { toast('Kunde inte spara: ' + friendly(err), true); refresh(); } }, reduceMotion ? 0 : 450);
+  setTimeout(async () => { try { await store.update(tbl, id, { done }); if (rec && isEkSource(rec.source)) ekApp?.applyTodoCheck(rec.source, done).catch(err => console.warn('ek sync', err)); if (rec && isRrSource(rec.source)) rrApp?.applyExternalTaskCheck(rec.source.slice(5), done).catch(err => console.warn('rr sync', err)); } catch (err) { toast('Kunde inte spara: ' + friendly(err), true); refresh(); } }, reduceMotion ? 0 : 450);
 });
 document.addEventListener('submit', async e => {
   const f = e.target.dataset.form; if (!f) return; e.preventDefault(); const v = Object.fromEntries(new FormData(e.target)); const title = (v.title || '').trim(); if (!title) return;

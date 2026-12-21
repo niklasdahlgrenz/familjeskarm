@@ -13,12 +13,8 @@ const sbOrigin=env.VITE_SUPABASE_URL?new URL(env.VITE_SUPABASE_URL).origin:'';
 const csp=["default-src 'self'",`script-src 'self' ${inlineHashes.join(' ')}`.trim(),"style-src 'self' 'unsafe-inline'","img-src 'self' data: https:","font-src 'self'","frame-src 'self'",
   `connect-src 'self' ${sbOrigin} ${sbOrigin.replace(/^http/,'ws')} https://api.open-meteo.com`.replace(/\s+/g,' ').trim(),
   "manifest-src 'self'","worker-src 'self'","object-src 'none'","base-uri 'self'","form-action 'self'","frame-ancestors 'none'"].join('; ');
-const rrCsp=["default-src 'self'","script-src 'self'","style-src 'self' 'unsafe-inline'","img-src 'self' data: blob:","font-src 'self'",
-  "connect-src 'self' https://api.open-meteo.com https://rose-and-root-reminders.rose-and-root-reminders.workers.dev",
-  "object-src 'none'","base-uri 'self'","form-action 'self'","frame-ancestors 'self'"].join('; ');
 const sec={'X-Content-Type-Options':'nosniff','Referrer-Policy':'strict-origin-when-cross-origin','X-Frame-Options':'DENY'};
-const rrSec={'X-Content-Type-Options':'nosniff','Referrer-Policy':'strict-origin-when-cross-origin','X-Frame-Options':'SAMEORIGIN'};
-const worker=api+`const F=${JSON.stringify(files)};const SEC=${JSON.stringify(sec)};const RR_SEC=${JSON.stringify(rrSec)};const CSP=${JSON.stringify(csp)};const RR_CSP=${JSON.stringify(rrCsp)};
+const worker=api+`const F=${JSON.stringify(files)};const SEC=${JSON.stringify(sec)};const CSP=${JSON.stringify(csp)};
 export default { async fetch(req, env, ctx) {
   const u=new URL(req.url);
   if(u.pathname==='/api/ics') return ics(req,u,ctx);
@@ -27,13 +23,10 @@ export default { async fetch(req, env, ctx) {
   if(req.method!=='GET'&&req.method!=='HEAD') return new Response('Method not allowed',{status:405,headers:{Allow:'GET, HEAD',...SEC}});
   let p=u.pathname;
   if(p==='/') p='/index.html';
-  else if(p==='/rose-and-root'||p==='/rose-and-root/') p='/rose-and-root/index.html';
-  const isRR=p.startsWith('/rose-and-root/');
-  let f=F[p]; if(!f){ if(/\\.[a-z0-9]+$/i.test(p)) return new Response('Not found',{status:404,headers:isRR?RR_SEC:SEC}); f=F[isRR?'/rose-and-root/index.html':'/index.html']; p=isRR?'/rose-and-root/index.html':'/index.html'; }
-  const h={'Content-Type':f.t,...(isRR?RR_SEC:SEC)};
+  let f=F[p]; if(!f){ if(/\\.[a-z0-9]+$/i.test(p)) return new Response('Not found',{status:404,headers:SEC}); f=F['/index.html']; p='/index.html'; }
+  const h={'Content-Type':f.t,...SEC};
   if(p==='/index.html') h['Content-Security-Policy']=CSP;
-  else if(p==='/rose-and-root/index.html') h['Content-Security-Policy']=RR_CSP;
-  h['Cache-Control']=(p.startsWith('/assets/')||p.startsWith('/rose-and-root/assets/'))?'public, max-age=31536000, immutable':'no-cache';
+  h['Cache-Control']=p.startsWith('/assets/')?'public, max-age=31536000, immutable':'no-cache';
   if(p==='/sw.js') h['Service-Worker-Allowed']='/';
   const body=f.b64?Uint8Array.from(atob(f.b64),c=>c.charCodeAt(0)):f.b;
   return new Response(req.method==='HEAD'?null:body,{headers:h});
