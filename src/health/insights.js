@@ -45,9 +45,9 @@ export function detectRecoverySignal(allRows, profile, today = stockholmToday())
   if (!recent3.length) {
     return {
       level: 'nodata',
-      badge: 'Awaiting data',
-      headline: 'Log a few days to unlock recovery insights',
-      advice: 'Once 3+ days of sleep and resting HR are synced, Familjeskärmen watches for early signs of fatigue or catching a cold.',
+      badge: 'Väntar på data',
+      headline: 'Logga några dagar för att låsa upp återhämtningsanalys',
+      advice: 'När minst 3 dagars sömn och vilopuls finns sparade håller Familjeskärmen utkik efter tidiga tecken på trötthet eller begynnande förkylning.',
       signals: [],
       softenGoalFactor: 1,
       hrSpike: null,
@@ -56,18 +56,18 @@ export function detectRecoverySignal(allRows, profile, today = stockholmToday())
   }
 
   const signals = [];
-  if (hrSpike != null && hrSpike >= 4) signals.push(`Resting HR +${hrSpike} bpm above 30d baseline (${Math.round(hrBaseline)} bpm)`);
-  else if (hrSpike != null && hrSpike >= 3) signals.push(`Resting HR slightly up (+${hrSpike} bpm vs baseline)`);
-  if (consecShort >= 2) signals.push(`${consecShort} short nights in a row (${recentSleeps.slice(0, consecShort).map(fmtSleep).join(', ')})`);
-  else if (consecShort === 1) signals.push(`Short sleep last night (${fmtSleep(recentSleeps[0])})`);
-  if (sharpDip) signals.push('Lower activity than usual yesterday');
+  if (hrSpike != null && hrSpike >= 4) signals.push(`Vilopuls +${hrSpike} bpm över 30d-baslinje (${Math.round(hrBaseline)} bpm)`);
+  else if (hrSpike != null && hrSpike >= 3) signals.push(`Vilopuls något förhöjd (+${hrSpike} bpm mot baslinje)`);
+  if (consecShort >= 2) signals.push(`${consecShort} korta nätter i rad (${recentSleeps.slice(0, consecShort).map(fmtSleep).join(', ')})`);
+  else if (consecShort === 1) signals.push(`Kort sömn i natt (${fmtSleep(recentSleeps[0])})`);
+  if (sharpDip) signals.push('Lägre rörelse än vanligt igår');
 
   if ((hrSpike != null && hrSpike >= 6) || (hrSpike != null && hrSpike >= 4 && consecShort >= 2)) {
     return {
       level: 'recovery',
-      badge: 'Recovery day',
-      headline: 'Early fatigue or cold signal — take it easy today',
-      advice: 'Elevated resting heart rate combined with short sleep often shows up 1–2 days before burnout or a cold. Step goal softened to a gentle recovery pace — prioritize hydration, warm food, and an early night.',
+      badge: 'Återhämtningsdag',
+      headline: 'Tidig signal på trötthet eller förkylning — ta det lugnt idag',
+      advice: 'Förhöjd vilopuls tillsammans med kort sömn syns ofta 1–2 dagar före utmattning eller förkylning. Stegmålet är mjukat ned idag — prioritera vätska, varm mat och en tidig kväll.',
       signals,
       softenGoalFactor: 0.6,
       hrSpike,
@@ -78,9 +78,9 @@ export function detectRecoverySignal(allRows, profile, today = stockholmToday())
   if ((hrSpike != null && hrSpike >= 3) || consecShort >= 2) {
     return {
       level: 'watch',
-      badge: 'Mild fatigue watch',
-      headline: 'Your body could use a calmer pace today',
-      advice: 'A short daylight walk and an earlier wind-down tonight will help your nervous system bounce back quickly.',
+      badge: 'Mjukare tempo',
+      headline: 'Kroppen mår bra av ett lugnare tempo idag',
+      advice: 'En kort promenad i dagsljus och en lite tidigare nedvarvning ikväll hjälper nervsystemet att återhämta sig snabbt.',
       signals,
       softenGoalFactor: 0.8,
       hrSpike,
@@ -89,14 +89,14 @@ export function detectRecoverySignal(allRows, profile, today = stockholmToday())
   }
 
   const readySignals = [];
-  if (hrSpike != null && hrSpike <= 0) readySignals.push(`Resting HR calm (${latestHrRow.resting_hr} bpm, ${hrSpike === 0 ? 'on baseline' : `${hrSpike} bpm vs baseline`})`);
-  if (recentSleeps.length && recentSleeps[0] >= goals.sleep_goal_min - 15) readySignals.push(`Solid sleep (${fmtSleep(recentSleeps[0])})`);
+  if (hrSpike != null && hrSpike <= 0) readySignals.push(`Vilopuls lugn (${latestHrRow.resting_hr} bpm, ${hrSpike === 0 ? 'på baslinje' : `${hrSpike} bpm mot baslinje`})`);
+  if (recentSleeps.length && recentSleeps[0] >= goals.sleep_goal_min - 15) readySignals.push(`God sömn (${fmtSleep(recentSleeps[0])})`);
 
   return {
     level: 'ready',
-    badge: 'Recovered & ready',
-    headline: 'Good baseline — no burnout or cold signals',
-    advice: 'Sleep and resting heart rate look steady. Great day for your normal step goal or a focused workout.',
+    badge: 'Återhämtad & redo',
+    headline: 'Stabil baslinje — inga tecken på överbelastning eller förkylning',
+    advice: 'Sömn och vilopuls ser jämna och fina ut. En utmärkt dag för ditt vanliga stegmål eller ett fokuserat träningspass.',
     signals: readySignals,
     softenGoalFactor: 1,
     hrSpike,
@@ -106,12 +106,12 @@ export function detectRecoverySignal(allRows, profile, today = stockholmToday())
 
 // ========== 2. 2-Week Habit Experiments ==========
 export const EXPERIMENT_PRESETS = [
-  { title: 'No caffeine after 14:00', hypothesis: 'Better sleep duration & lower resting HR overnight' },
-  { title: '15-min walk after dinner', hypothesis: 'Higher daily steps & calmer evening recovery' },
-  { title: 'In bed before 22:45', hypothesis: 'More consistent sleep & stronger morning readiness' },
-  { title: 'No screens 45m before bed', hypothesis: 'Deeper rest and lower overnight heart rate' },
-  { title: '10-min morning daylight', hypothesis: 'Anchor circadian rhythm during Swedish winter' },
-  { title: 'Protein-rich breakfast', hypothesis: 'Steadier daytime energy & gentler weight trend' },
+  { title: 'Inget koffein efter kl 14:00', hypothesis: 'Bättre sömnlängd och lägre vilopuls under natten' },
+  { title: '15 min promenad efter middagen', hypothesis: 'Fler dagliga steg och lugnare kvällsåterhämtning' },
+  { title: 'I säng före kl 22:45', hypothesis: 'Jämnare sömn och piggare morgonform' },
+  { title: 'Skärmfritt 45 min före läggdags', hypothesis: 'Djupare vila och lägre nattpuls' },
+  { title: '10 min dagsljus på morgonen', hypothesis: 'Starkare dygnsrytm under vinterhalvåret' },
+  { title: 'Proteinrik frukost', hypothesis: 'Jämnare energi under dagen och stabilare vikttrend' },
 ];
 
 export function evaluateExperiment(exp, allRows, today = stockholmToday()) {
@@ -158,17 +158,17 @@ export function evaluateExperiment(exp, allRows, today = stockholmToday()) {
   const hrDelta = yesHr.length >= 2 && noHr.length >= 2 ? Number((avg(yesHr) - avg(noHr)).toFixed(1)) : null;
   const stepsDelta = yesSteps.length >= 2 && noSteps.length >= 2 ? Math.round(avg(yesSteps) - avg(noSteps)) : null;
 
-  let verdict = 'Keep logging Yes/No days (need 2+ of each to compare)';
+  let verdict = 'Fortsätt logga Ja/Nej-dagar (minst 2 av varje behövs för jämförelse)';
   let verdictTone = 'neutral';
   if (sleepDelta != null || hrDelta != null || stepsDelta != null) {
     const score = (sleepDelta != null && sleepDelta >= 15 ? 1 : 0)
       + (hrDelta != null && hrDelta <= -1.5 ? 1 : 0)
       + (stepsDelta != null && stepsDelta >= 800 ? 1 : 0);
     if (score >= 1) {
-      verdict = completedDays >= duration ? 'Strong positive impact — worth keeping!' : 'Promising early lift on Yes days!';
+      verdict = completedDays >= duration ? 'Tydlig positiv effekt — värd att behålla!' : 'Lovande positiv skillnad på Ja-dagar!';
       verdictTone = 'good';
     } else {
-      verdict = completedDays >= duration ? 'Finished — no strong shift in metrics yet' : 'Metrics look similar so far — keep testing';
+      verdict = completedDays >= duration ? 'Klar — ingen tydlig skillnad i mätvärdena än' : 'Mätvärdena ser liknande ut hittills — fortsätt testa';
       verdictTone = 'neutral';
     }
   }
@@ -197,24 +197,24 @@ const CURATED_MEALS = [
   {
     title: 'Ugnsbakad lax med ingefära, lime & broccoli',
     modes: ['recovery', 'balanced', 'active'],
-    tags: ['Omega-3', 'Anti-inflammatory', '25 min'],
-    why: 'Rich in omega-3 and ginger to support recovery, calm inflammation, and promote deeper sleep.',
+    tags: ['Omega-3', 'Återhämtning', '25 min'],
+    why: 'Rik på omega-3 och ingefära som stöttar återhämtning, lugnar kroppen och främjar god sömn.',
     ingredients: ['Laxfilé 500 g', 'Färsk ingefära', 'Lime', 'Broccoli', 'Jasminris eller quinoa', 'Soja'],
     steps: ['Sätt ugnen på 200 °C och lägg laxen i en ugnsform.', 'Riv ingefära, pressa lime och ringla soja över laxen tillsammans med broccoli.', 'Baka i ca 16–18 min och servera med kokt ris eller quinoa.'],
   },
   {
     title: 'Krämig röd linssoppa med gurkmeja & spenat',
     modes: ['recovery', 'light'],
-    tags: ['Warm recovery', 'Magnesium', '20 min'],
-    why: 'Warm, gentle on digestion, and packed with magnesium-rich spinach and soothing turmeric.',
+    tags: ['Värmande', 'Magnesium', '20 min'],
+    why: 'Varm, snäll mot magen och rik på magnesium från spenat samt värmande gurkmeja.',
     ingredients: ['Röda linser 2,5 dl', 'Kokosmjölk 400 ml', 'Krossade tomater', 'Färsk spenat', 'Vitlök & gul lök', 'Gurkmeja & spiskummin', 'Citron'],
     steps: ['Fräs hackad lök, vitlök, gurkmeja och spiskummin mjukt i olivolja.', 'Tillsätt sköljda linser, tomater, kokosmjölk och 4 dl vatten. Sjud 15 min.', 'Rör ner färsk spenat, smaka av med citron och salt.'],
   },
   {
     title: 'Kyckling- & ingefärasoppa med nudlar och grönt',
     modes: ['recovery', 'balanced'],
-    tags: ['Immune boost', 'Hydrating', '25 min'],
-    why: 'Hydrating warm broth with lean protein and ginger — ideal when resting HR signals extra rest.',
+    tags: ['Immunstöd', 'Vätskerik', '25 min'],
+    why: 'Värmande buljong med magert protein och färsk ingefära — perfekt när vilopulsen ber om extra vila.',
     ingredients: ['Kycklingfilé 400 g', 'Kycklingbuljong', 'Färsk ingefära & vitlök', 'Risnudlar', 'Morötter', 'Pak choi eller spenat'],
     steps: ['Sjud buljong med skivad ingefära, vitlök och tunna morotsslantar i 10 min.', 'Lägg i strimlad kyckling och låt sjuda 6–8 min tills den är genomkokt.', 'Vänd ner kokta risnudlar och bladgrönt strax före servering.'],
   },
@@ -222,40 +222,40 @@ const CURATED_MEALS = [
   {
     title: 'Kycklingbowl med rostad sötpotatis, quinoa & avokado',
     modes: ['active', 'balanced'],
-    tags: ['High protein', 'Complex carbs', '30 min'],
-    why: 'Replenishes muscle glycogen after high-step days with slow carbs, lean protein, and healthy fats.',
+    tags: ['Proteinrik', 'Långsamma kolhydrater', '30 min'],
+    why: 'Fyller på energidepåerna efter aktiva dagar med långsamma kolhydrater, protein och nyttiga fetter.',
     ingredients: ['Kycklingfilé 500 g', 'Sötpotatis 2 st', 'Quinoa 2 dl', 'Avokado 2 st', 'Babyspenat', 'Grekisk yoghurt & vitlök'],
     steps: ['Rosta tärnad sötpotatis i ugn (215 °C) i 25 min och koka quinoan.', 'Stek kryddad kyckling gyllene och skiva upp.', 'Bygg bowls med spenat, quinoa, sötpotatis, kyckling, avokado och vitlöksdipp.'],
   },
   {
     title: 'Shakshuka med kikärtor, spenat & fetaost',
     modes: ['active', 'light', 'balanced'],
-    tags: ['Protein + iron', 'One-pan', '20 min'],
-    why: 'Quick one-pan iron and protein hit from eggs, chickpeas, and spinach — zero kitchen stress.',
+    tags: ['Protein + järn', 'Allt i en panna', '20 min'],
+    why: 'Snabb järn- och proteinboost i en enda panna med ägg, kikärtor och spenat — noll köksstress.',
     ingredients: ['Ägg 6 st', 'Kikärtor 1 frp', 'Krossade tomater 2 frp', 'Paprika', 'Färsk spenat', 'Fetaost', 'Surdegsbröd'],
     steps: ['Fräs paprika, vitlök och spiskummin, häll på tomater och kikärtor och sjud 10 min.', 'Vänd ner spenat, gör gropar och knäck i äggen. Låt sjuda under lock 5–6 min.', 'Toppa med smulad fetaost och servera med rostat surdegsbröd.'],
   },
   {
     title: 'Ugnsstekt torsk med citron, dill & rostade rotfrukter',
     modes: ['light', 'balanced', 'recovery'],
-    tags: ['Lean protein', 'Light evening', '30 min'],
-    why: 'Light, high-satiety Nordic dinner that keeps evening digestion easy for deep sleep.',
+    tags: ['Lätt & mättande', 'Kvällsvänlig', '30 min'],
+    why: 'Lätt och mättande middag som ger lugn matsmältning inför natten.',
     ingredients: ['Torskrygg 500 g', 'Morötter & palsternacka', 'Potatis', 'Citron', 'Färsk dill', 'Lätt crème fraiche'],
     steps: ['Rosta klyftade rotfrukter och potatis på 210 °C i ca 25 min.', 'Baka torsken med citron, dill och en klick olivolja de sista 12 minuterna.', 'Servera med kall dillsås på crème fraiche och citronzest.'],
   },
   {
     title: 'Kalkon- eller nötfärswok med broccoli, cashewnötter & lime',
     modes: ['active', 'light'],
-    tags: ['High protein', 'Low sugar', '20 min'],
-    why: 'Fast, crunchy high-protein dinner that supports lean body composition and steady energy.',
+    tags: ['Hög proteinhalt', 'Snabb', '20 min'],
+    why: 'Krispig och proteinrik 20-minutersmiddag för jämn energi hela kvällen.',
     ingredients: ['Kalkon- eller nötfärs 500 g', 'Broccoli', 'Sockerärtor', 'Morot', 'Cashewnötter', 'Ingefära, vitlök & soja'],
     steps: ['Stek färsen på hög värme med riven ingefära och vitlök.', 'Woka med buketter av broccoli, skivad morot och sockerärtor i 4 min.', 'Smaka av med soja och lime, toppa med rostade cashewnötter.'],
   },
   {
     title: 'Medelhavsplåt med halloumi, kikärtor & ugnsgrönsaker',
     modes: ['balanced', 'light'],
-    tags: ['High fiber', 'Sheet-pan', '25 min'],
-    why: 'Fiber-rich Mediterranean tray bake — minimal cleanup and steady blood sugar overnight.',
+    tags: ['Fiberrik', 'Allt på en plåt', '25 min'],
+    why: 'Fiberrik ugnsplåt med minimalt med disk och jämnt blodsocker över natten.',
     ingredients: ['Halloumi 2 frp', 'Kikärtor 1 frp', 'Zucchini & röd paprika', 'Körsbärstomater', 'Rödlök', 'Olivolja & oregano'],
     steps: ['Blanda grönsaker och sköljda kikärtor med olivolja och oregano på en plåt.', 'Rosta i 210 °C i 15 min, lägg sedan på skivad halloumi och rosta 10 min till.', 'Servera med en sked grekisk yoghurt och pressad citron.'],
   },
@@ -272,30 +272,30 @@ export function determineHealthMealMode(sum, recovery) {
   if (recovery?.level === 'recovery' || recovery?.level === 'watch') {
     return {
       mode: 'recovery',
-      modeTitle: 'Recovery & sleep-friendly dinners',
+      modeTitle: 'Återhämtning & sömnvänligt',
       modeReason: recovery.level === 'recovery'
-        ? 'Your resting HR and sleep suggest prioritizing warm, anti-inflammatory, easy-to-digest dinners.'
-        : 'Light fatigue signals — soothing magnesium- and omega-3-rich dinners help restore sleep quality.',
+        ? 'Vilopuls och sömn pekar på att varma, lättsmälta och näringsrika middagar passar extra bra ikväll.'
+        : 'Lätta trötthetssignaler — middagar rika på magnesium och omega-3 hjälper sömnen på traven.',
     };
   }
   if ((sum?.stepsAvg7 != null && sum.stepsAvg7 >= (sum.goals?.steps_goal || 8000)) || (sum?.todaySteps != null && sum.todaySteps >= (sum.goals?.steps_goal || 8000))) {
     return {
       mode: 'active',
-      modeTitle: 'High-protein recharge dinners',
-      modeReason: 'Strong movement this week! Focus on protein + slow-carb dinners to refuel cleanly.',
+      modeTitle: 'Proteinrik påfyllning',
+      modeReason: 'Bra rörelse i veckan! Fokus på protein och långsamma kolhydrater för god återhämtning.',
     };
   }
   if (sum?.goals?.weight_goal_kg != null && sum?.latestWeight?.weight_kg != null && sum.latestWeight.weight_kg > sum.goals.weight_goal_kg + 0.5) {
     return {
       mode: 'light',
-      modeTitle: 'Light, high-satiety dinners',
-      modeReason: 'High-protein, high-fiber dinners that keep you full without weighing down sleep.',
+      modeTitle: 'Lätt & mättande',
+      modeReason: 'Protein- och fiberrika rätter som mättar skönt utan att tynga sömnen.',
     };
   }
   return {
     mode: 'balanced',
-    modeTitle: 'Balanced Nordic weeknight dinners',
-    modeReason: 'Steady baseline — nourishing 20–30 min dinners that support sleep, steps, and recovery.',
+    modeTitle: 'Balanserade vardagsmiddagar',
+    modeReason: 'Stabil dagsform — näringsrika 20–30-minutersrätter som stöttar sömn, steg och ork.',
   };
 }
 
@@ -318,8 +318,8 @@ export function suggestHealthMeals(sum, recovery, existingRecipes = [], mealPlan
     .slice(0, 2)
     .map(({ r }) => ({
       title: r.title,
-      why: `Already in your Recept library — fits today’s "${ctx.modeTitle.toLowerCase()}" focus.`,
-      tags: ['Your recipe', ctx.mode === 'recovery' ? 'Recovery pick' : 'Health pick'],
+      why: `Finns redan i er receptbok — passar perfekt för dagens fokus (${ctx.modeTitle.toLowerCase()}).`,
+      tags: ['Eget recept', ctx.mode === 'recovery' ? 'Återhämtning' : 'Bra val idag'],
       fromLibrary: true,
       recipeId: r.id,
       ingredients: r.ingredients || [],

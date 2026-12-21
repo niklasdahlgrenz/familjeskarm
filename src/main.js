@@ -8,13 +8,11 @@ import { icon } from './icons.js';
 import { weather, loadWeather, wxIcon, wxText, deg, num, weatherPlace } from './weather.js';
 
 import { transit, loadTransit } from './transit.js';
-import { mountFinanceView } from './finance/view.js';
-import { mountGardenView } from './garden/view.js';
-import { mountHealthView } from './health/view.js';
 import { EK_PHASES, monthlyPlan, oneoffPlan, phaseDone, isEkSource } from './finance/schedule.js';
 import {
   groupShoppingByAisle, collectWeekIngredients, buildWeeklyMenu,
   findFridgeMeals, parseRecipeText, scaleIngredient,
+  extractStepTimers, suggestQuickStaples,
 } from './kitchen/smart.js';
 
 // Fasta färger per person (styrs av CSS-klasserna p-niklas/p-sambo/p-gemensamt)
@@ -23,11 +21,52 @@ const DAYS = ['Måndag', 'Tisdag', 'Onsdag', 'Torsdag', 'Fredag', 'Lördag', 'S�
 const esc =s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const $ = (s, r = document) => r.querySelector(s);
 // open = vilka <details> som är utfällda (data-keep), så att de överlever omritningar
-const S = { view: 'hem', lastMainView: 'hem', week: thisMonday(), data: {}, loaded: false, filter: new Set(Object.keys(P)), feeds: [], feedErr: [], feedStatus: {}, feedsLoading: false, showPast: false, open: new Set() };
+const S = { view: 'hem', lastMainView: 'hem', week: thisMonday(), data: {}, loaded: false, filter: new Set(Object.keys(P)), feeds: [], feedErr: [], feedStatus: {}, feedsLoading: false, showPast: false, open: new Set(), briefingOpen: false, briefingBusy: false };
 const keepOpen = k => `data-keep="${k}"${S.open.has(k) ? ' open' : ''}`;
 const CORE_VIEWS = [['hem', 'home', 'Hem'], ['kalender', 'calendar', 'Kalender'], ['todo', 'checksq', 'Att göra'], ['matsedel', 'meal', 'Matsedel'], ['recept', 'book', 'Recept'], ['inkop', 'cart', 'Inköp']];
 const VIEWS = [...CORE_VIEWS, ['vaxter', 'plant', 'Rose & Root'], ['halsa', 'pulse', 'Hälsa'], ['ekonomi', 'wallet', 'Ekonomi']];
-let ekApp = null, ekActive = false, rrApp = null, rrActive = false, hlApp = null, hlActive = false;
+let ekApp = null, ekLoad = null, ekActive = false, rrApp = null, rrLoad = null, rrActive = false, hlApp = null, hlLoad = null, hlActive = false;
+const scheduleIdle = (fn, ms = 1400) => (typeof requestIdleCallback === 'function' ? requestIdleCallback(fn, { timeout: ms }) : setTimeout(fn, ms));
+
+async function ensureEkApp() {
+  if (ekApp) return ekApp;
+  if (ekLoad) return ekLoad;
+  ekLoad = import('./finance/view.js').then(({ mountFinanceView }) => {
+    const host = $('#ek-host');
+    if (!host) return null;
+    ekApp = mountFinanceView(host, store, { toast, icon, esc, onMonthly: syncEkMonthly, onOneoff: syncEkOneoff, onLoaded: ensureEkOneoffTodos });
+    return ekApp;
+  }).finally(() => { ekLoad = null; });
+  return ekLoad;
+}
+async function ensureRrApp() {
+  if (rrApp) return rrApp;
+  if (rrLoad) return rrLoad;
+  rrLoad = import('./garden/view.js').then(({ mountGardenView }) => {
+    const host = $('#rr-host');
+    if (!host) return null;
+    rrApp = mountGardenView(host, store, { toast, icon, esc, celebrate, onAddShopping: rrAddShopping, onSyncTaskTodo: rrSyncTaskTodo, onRemoveTaskTodo: rrRemoveTaskTodo });
+    return rrApp;
+  }).finally(() => { rrLoad = null; });
+  return rrLoad;
+}
+async function ensureHlApp() {
+  if (hlApp) return hlApp;
+  if (hlLoad) return hlLoad;
+  hlLoad = import('./health/view.js').then(({ mountHealthView }) => {
+    const host = $('#hl-host');
+    if (!host) return null;
+    hlApp = mountHealthView(host, store, {
+      toast, icon, esc, celebrate,
+      getRecipes: () => S.data.recipes || [],
+      getMealPlan: () => S.data.meal_plan || [],
+      onPlanMeal: hlPlanMeal,
+      onAddShoppingItems: hlAddShoppingItems,
+    });
+    return hlApp;
+  }).finally(() => { hlLoad = null; });
+  return hlLoad;
+}
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const isPhone = () => matchMedia('(max-width: 820px)').matches;
 const SRC = { icloud: ['apple', 'iPhone-kalendern'], personalkollen: ['briefcase', 'Personalkollen'], google: ['calendar', 'Google Kalender'], outlook: ['calendar', 'Outlook'], other: ['link', 'den ursprungliga kalendern'] };
@@ -85,7 +124,7 @@ async function ensureEkTodos() {
   const t = todayIso();
   if (ekTodoBusy || ekTodoDay === t || !S.loaded) return;
   ekTodoBusy = true;
-  try { await addEkTodos(monthlyPlan(t, ekSources())); ekTodoDay = t; ekApp?.preload(); } finally { ekTodoBusy = false; }
+  try { await addEkTodos(monthlyPlan(t, ekSources())); ekTodoDay = t; scheduleIdle(() => ensureEkApp().then(a => a?.preload()), 2500); } finally { ekTodoBusy = false; }
 }
 async function ensureEkOneoffTodos(st) {
   const rows = oneoffPlan(st?.snap?.profile?.oneoff_tasks || [], st?.tasks?.oneoff || {}, ekSources());
@@ -657,36 +696,31 @@ function shell() {
     <button class="nav-hl" data-view="halsa">${icon('pulse')}<small>Hälsa</small></button>
     <button class="nav-ek" data-view="ekonomi">${icon('wallet')}<small>Ekonomi</small></button>
     <div class="nav-foot"><button id="theme" class="nav-mini"></button><button id="settings" class="nav-mini" aria-label="Inställningar" title="Inställningar">${icon('settings')}</button></div></nav>
-  <header class="mbar"><div><div class="m-date" id="mdate"></div><h1 class="m-title" id="mtitle"></h1></div><div class="m-act"><button id="hl-top" class="hl-pill" type="button" aria-label="Växla till Hälsa">${icon('pulse')}<span>Hälsa</span></button><button id="ek-top" class="ek-pill" type="button" aria-label="Växla till Ekonomi">${icon('wallet')}<span>Ekonomi</span></button><button id="rr-top" class="rr-pill" type="button" aria-label="Växla till Rose &amp; Root">${icon('plant')}<span>Rose &amp; Root</span></button><button id="theme2" class="round"></button><button id="settings2" class="round" aria-label="Inställningar">${icon('settings')}</button></div></header>
+  <header class="mbar"><div><div class="m-date" id="mdate"></div><h1 class="m-title" id="mtitle"></h1></div><div class="m-act"><button id="rooms-top" class="rooms-pill" type="button" aria-haspopup="dialog" aria-label="Öppna hushållets rum">${icon('rooms')}<span>Rum</span></button><button id="theme2" class="round"></button><button id="settings2" class="round" aria-label="Inställningar">${icon('settings')}</button></div></header>
   <main id="main" tabindex="-1"></main>
   <section id="rr-host" class="rr-host" hidden aria-label="Rose &amp; Root"></section>
   <section id="hl-host" class="hl-host" hidden aria-label="Hälsa"></section>
   <section id="ek-host" class="ek-host" hidden aria-label="Ekonomi"></section>
   <button class="fab" id="fab" aria-label="Lägg till">${icon('plus')}</button>
+  <div id="floating-timers" class="floating-timers" hidden aria-live="polite"></div>
   <div id="net" class="net" hidden role="status">${icon('wifioff')}<span>Offline – visar senast sparade data</span></div>
   <dialog id="dlg" aria-labelledby="dlg-title"></dialog><div id="night" class="night" hidden role="button" tabindex="0" aria-label="Väck skärmen i två minuter"><div class="n-content"><div class="n-clock"></div><div class="n-date"></div><div class="n-weather"></div><div class="n-next"></div><div class="n-hint">Tryck för att väcka skärmen</div></div></div>`;
   $('.nav').addEventListener('click', e => { const b = e.target.closest('[data-view]'); if (b) go(b.dataset.view); });
   const cycle = () => { const o = ['auto', 'light', 'dark']; localStorage.setItem('fs-theme', o[(o.indexOf(themePref()) + 1) % 3]); applyTheme(); toast(THEME_TXT[themePref()]); };
   $('#theme').onclick = cycle; $('#theme2').onclick = cycle; $('#settings').onclick = settings; $('#settings2').onclick = settings;
-  $('#rr-top').onclick = () => go(S.view === 'vaxter' ? (S.lastMainView || 'hem') : 'vaxter');
-  $('#hl-top').onclick = () => go(S.view === 'halsa' ? (S.lastMainView || 'hem') : 'halsa');
-  $('#ek-top').onclick = () => go(S.view === 'ekonomi' ? (S.lastMainView || 'hem') : 'ekonomi');
-  ekActive = false;
-  ekApp = mountFinanceView($('#ek-host'), store, { toast, icon, esc, onMonthly: syncEkMonthly, onOneoff: syncEkOneoff, onLoaded: ensureEkOneoffTodos });
-  rrActive = false;
-  rrApp = mountGardenView($('#rr-host'), store, { toast, icon, esc, celebrate, onAddShopping: rrAddShopping, onSyncTaskTodo: rrSyncTaskTodo, onRemoveTaskTodo: rrRemoveTaskTodo });
-  hlActive = false;
-  hlApp = mountHealthView($('#hl-host'), store, {
-    toast, icon, esc, celebrate,
-    getRecipes: () => S.data.recipes || [],
-    getMealPlan: () => S.data.meal_plan || [],
-    onPlanMeal: hlPlanMeal,
-    onAddShoppingItems: hlAddShoppingItems,
-  });
+  $('#rooms-top').onclick = openRoomsDlg;
+  ekApp = null; ekLoad = null; ekActive = false;
+  rrApp = null; rrLoad = null; rrActive = false;
+  hlApp = null; hlLoad = null; hlActive = false;
+  scheduleIdle(() => {
+    import('./garden/view.js').catch(() => {});
+    import('./health/view.js').catch(() => {});
+    import('./finance/view.js').catch(() => {});
+  }, 2200);
   $('#fab').onclick = addMenu; $('#night').onclick = wake;
   // Omritningar hoppas över medan en dialog är öppen – ta igen dem när den stängs.
   // close-händelsen kommer asynkront: har en ny dialog redan öppnats (t.ex. Lägg till → Händelse) ska dess bindningar inte städas bort.
-  $('#dlg').addEventListener('close', e => { if (e.target.open) return; vvCleanup?.(); dlgAbort?.abort(); dlgDirty = false; if (pendingReload) location.reload(); else render(false); });
+  $('#dlg').addEventListener('close', e => { if (e.target.open) return; vvCleanup?.(); dlgAbort?.abort(); dlgDirty = false; syncTimerDom(); if (pendingReload) location.reload(); else render(false); });
   $('#dlg').addEventListener('cancel', e => {
     // Esc/bakåt stänger först en öppen tidväljare eller månadskalender, inte hela formuläret
     const ts = $('.tsheet', e.target); if (ts) { e.preventDefault(); ts.closeSheet?.(); return; }
@@ -708,7 +742,7 @@ function go(v) {
   if (S.view === 'ekonomi' && v !== 'ekonomi') { ekActive = false; ekApp?.lock(); }
   if (v !== 'vaxter' && v !== 'ekonomi' && v !== 'halsa') S.lastMainView = v;
   S.view = v; S.open.clear(); if (v !== 'kalender') S.showPast = false;
-  if (document.startViewTransition && !reduceMotion && v !== 'vaxter' && v !== 'ekonomi' && v !== 'halsa') document.startViewTransition(() => render()); else render();
+  if (document.startViewTransition && !reduceMotion && !$('#dlg')?.open) document.startViewTransition(() => render()); else render();
   if (v !== 'vaxter' && v !== 'ekonomi' && v !== 'halsa') $('#main').scrollTop = 0;
 }
 let lastMin = '', tickTimer;
@@ -716,7 +750,7 @@ function tick() {
   const hm = nowHM();
   const d = cap(fLongDate.format(new Date()));
   document.querySelectorAll('[data-clock]').forEach(x => x.textContent = hm);
-  if ($('#mdate')) $('#mdate').textContent = `${d} · ${hm}`;
+  if ($('#mdate')) $('#mdate').textContent = `${cap(shortDate(todayIso()))} · ${hm}`;
   syncNight();
   const ng = $('#night'); if (ng && !ng.hidden) { $('.n-clock', ng).textContent = hm; $('.n-date', ng).textContent = d; updateNightContent(); }
   if (hm !== lastMin) { lastMin = hm; applyTheme();
@@ -796,23 +830,27 @@ function render(animate = true) {
   const isHL = S.view === 'halsa';
   const appEl = $('#app'); if (appEl) appEl.dataset.view = S.view;
   document.querySelectorAll('.nav [data-view]').forEach(b => { const on = b.dataset.view === S.view; b.classList.toggle('on', on); on ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); });
-  const rrTop = $('#rr-top'); if (rrTop) { rrTop.classList.toggle('on', isRR); rrTop.setAttribute('aria-pressed', String(isRR)); rrTop.innerHTML = isRR ? `${icon('left')}<span>Familjen</span>` : `${icon('plant')}<span>Rose &amp; Root</span>`; rrTop.setAttribute('aria-label', isRR ? 'Tillbaka till Familjeskärmen' : 'Öppna Rose & Root'); }
-  const hlTop = $('#hl-top'); if (hlTop) { hlTop.classList.toggle('on', isHL); hlTop.setAttribute('aria-pressed', String(isHL)); hlTop.innerHTML = isHL ? `${icon('left')}<span>Familjen</span>` : `${icon('pulse')}<span>Hälsa</span>`; hlTop.setAttribute('aria-label', isHL ? 'Tillbaka till Familjeskärmen' : 'Öppna Hälsa'); }
-  const ekTop = $('#ek-top'); if (ekTop) { ekTop.classList.toggle('on', isEK); ekTop.setAttribute('aria-pressed', String(isEK)); ekTop.innerHTML = isEK ? `${icon('left')}<span>Familjen</span>` : `${icon('wallet')}<span>Ekonomi</span>`; ekTop.setAttribute('aria-label', isEK ? 'Tillbaka till Familjeskärmen' : 'Öppna Ekonomi'); }
   const title = VIEWS.find(v => v[0] === S.view)[2]; if ($('#mtitle')) $('#mtitle').textContent = S.view === 'hem' ? greeting() : title;
+  const rmTop = $('#rooms-top');
+  if (rmTop) {
+    const inRoom = isRR || isHL || isEK;
+    rmTop.className = 'rooms-pill' + (isRR ? ' on-rr' : isHL ? ' on-hl' : isEK ? ' on-ek' : '');
+    rmTop.innerHTML = inRoom ? `${icon(isRR ? 'plant' : isHL ? 'pulse' : 'wallet')}<span>Rum ▾</span>` : `${icon('rooms')}<span>Rum</span>`;
+    rmTop.setAttribute('aria-label', inRoom ? `Aktivt rum: ${title} – byt rum eller gå till Familjeskärmen` : 'Öppna hushållets rum');
+  }
   document.title = (S.view === 'hem' ? '' : title + ' · ') + 'Familjeskärmen';
   const host = $('#rr-host'), hlHost = $('#hl-host'), ekHost = $('#ek-host'), fab = $('#fab');
   if (host) host.hidden = !isRR;
   if (hlHost) hlHost.hidden = !isHL;
   if (ekHost) ekHost.hidden = !isEK;
   m.hidden = isRR || isEK || isHL;
-  if (fab) fab.hidden = isRR || isEK || isHL;
+  if (fab) fab.hidden = isRR || isEK || isHL || S.view === 'inkop';
   if (!isEK && ekActive) { ekActive = false; ekApp?.lock(); }
   if (!isRR && rrActive) rrActive = false;
   if (!isHL && hlActive) hlActive = false;
-  if (isRR) { if (!rrActive) { rrActive = true; rrApp?.open(); } return; }
-  if (isHL) { if (!hlActive) { hlActive = true; hlApp?.open(); } return; }
-  if (isEK) { if (!ekActive) { ekActive = true; ekApp?.open(); } return; }
+  if (isRR) { if (!rrActive) { rrActive = true; if (!rrApp && host) host.innerHTML = skeleton(); ensureRrApp().then(a => { if (S.view === 'vaxter') a?.open(); }); } return; }
+  if (isHL) { if (!hlActive) { hlActive = true; if (!hlApp && hlHost) hlHost.innerHTML = skeleton(); ensureHlApp().then(a => { if (S.view === 'halsa') a?.open(); }); } return; }
+  if (isEK) { if (!ekActive) { ekActive = true; if (!ekApp && ekHost) ekHost.innerHTML = skeleton(); ensureEkApp().then(a => { if (S.view === 'ekonomi') a?.open(); }); } return; }
   const st = m.scrollTop; const keep = !animate; const sx = keep ? [...m.querySelectorAll('[data-keep-scroll]')].map(x => x.scrollTop) : [];
   m.className = 'view-' + S.view + (animate && !reduceMotion ? ' enter' : '');
   const html = S.loaded ? ({ hem, kalender, todo, matsedel, recept, inkop })[S.view]() : skeleton();
@@ -894,6 +932,161 @@ function transitCard() {
     ${rows.length ? `<div class="dep-list">${rows.map(x => { const m = Math.max(0, Math.ceil((Date.parse(x.estimated || x.planned) - Date.now()) / 60000)); const delay = x.estimated ? Math.round((Date.parse(x.estimated) - Date.parse(x.planned)) / 60000) : 0; return `<div class="dep ${x.cancelled ? 'cancelled' : ''}"><b class="dep-line" style="background:${esc(x.background)};color:${esc(x.foreground)}">${esc(x.line)}</b><div class="dep-dest" title="${esc(x.destination)}"><b>${esc(x.destination.split(',')[0])}</b><small>${x.platform ? 'Läge ' + esc(x.platform) + ' · ' : ''}${x.cancelled ? 'Inställd' : delay > 0 ? '+' + delay + ' min försenad' : x.partCancelled ? 'Delvis inställd' : x.destination.includes('Ersätter') ? 'Ersätter spårvagn' : x.estimated ? 'Realtid' : 'Tidtabell'}</small></div><strong>${x.cancelled ? '–' : m < 1 ? 'Nu' : m <= 60 ? m + ' min' : fClock.format(new Date(x.estimated || x.planned))}</strong></div>`; }).join('')}</div><div class="dep-foot">Uppdaterad ${fClock.format(new Date(d.updatedAt))} · alla lägen</div>` : `<div class="dep-empty"><b>${message}</b><span>${d.status === 'unconfigured' ? 'Västtrafik behöver kopplas in. Här visas sedan nästa buss eller spårvagn.' : 'Uppdateras automatiskt varje minut.'}</span></div>`}
   </section>`;
 }
+// ----- "Hemma idag" Glance Strip, "Dagskollen" AI Briefing & Mobil "Rum"-växlare
+function roomGlanceStats() {
+  const t = todayIso();
+  const meal = mealFor(t);
+  const rec = meal && recipe(meal.recipe_id);
+  const dinnerTxt = rec ? rec.title : 'Välj middag →';
+
+  let plantTxt = '16 växter';
+  try {
+    const g = JSON.parse(localStorage.getItem('familjeskarm:rr:v2') || localStorage.getItem('rose-and-root-v1') || 'null');
+    if (g && Array.isArray(g.plants) && g.plants.length) {
+      const openQ = Array.isArray(g.tasks) ? g.tasks.filter(x => !x.done).length : 0;
+      plantTxt = openQ > 0 ? `${openQ} ${openQ === 1 ? 'syssla' : 'sysslor'} · ${g.plants.length} växter` : `${g.plants.length} växter`;
+    }
+  } catch {}
+
+  let healthTxt = 'Dagens puls';
+  try {
+    const h = JSON.parse(localStorage.getItem('familjeskarm:health:v1') || 'null');
+    if (h && Array.isArray(h.daily) && h.daily.length) {
+      const todayRows = h.daily.filter(r => r.day === t && r.steps != null);
+      const latest = todayRows[0] || [...h.daily].filter(r => r.steps != null).sort((a, b) => b.day.localeCompare(a.day))[0];
+      if (latest?.steps != null) healthTxt = `${Math.round(Number(latest.steps)).toLocaleString('sv-SE')} steg`;
+    }
+  } catch {}
+
+  const ym = t.slice(0, 7);
+  const ekMonthTodos = (S.data.todos || []).filter(x => typeof x.source === 'string' && x.source.startsWith('ek:m:') && x.source.endsWith(':' + ym));
+  const ekDone = ekMonthTodos.filter(x => x.done).length;
+  const ekTxt = ekMonthTodos.length ? `${ekDone}/${ekMonthTodos.length} klart` : 'PIN-skyddad';
+
+  return { dinnerTxt, hasDinner: !!rec, plantTxt, healthTxt, ekTxt };
+}
+
+function buildLocalBriefing() {
+  const t = todayIso(), now = nowHM();
+  const wd = weather();
+  const ev = eventsOn(t);
+  const upcoming = ev.filter(e => !e.start || endKey(e) > now);
+  const meal = mealFor(t);
+  const rec = meal && recipe(meal.recipe_id);
+  const openTodos = (S.data.todos || []).filter(x => !x.done);
+  const parts = [];
+
+  if (wd?.current) {
+    const di = Math.max(0, wd.daily?.time?.indexOf(t) ?? 0);
+    const rainPct = Math.round(+(wd.daily?.precipitation_probability_max?.[di] || 0));
+    parts.push(`${deg(wd.current.temperature_2m)} och ${wxText(wd.current.weather_code).toLowerCase()} i ${weatherPlace}${rainPct >= 45 ? ` (${rainPct} % regnrisk idag – bra med jacka)` : ''}.`);
+  }
+  if (upcoming.length) {
+    const first = upcoming[0];
+    parts.push(`Ni har ${upcoming.length} ${upcoming.length === 1 ? 'punkt' : 'punkter'} kvar på schemat idag${first ? ` (näst: ${first.title}${first.start ? ' kl ' + first.start : ''})` : ''}${rec ? ` och ikväll står ${rec.title} på matsedeln.` : '.'}`);
+  } else if (rec) {
+    parts.push(`Lugnt på kalendern resten av dagen — ikväll står ${rec.title} på matsedeln.`);
+  } else {
+    parts.push(`Inga fler bokade tider idag${openTodos.length ? ` (${openTodos.length} ${openTodos.length === 1 ? 'sak' : 'saker'} på Att göra)` : ' — en skön och fri dag'}.`);
+  }
+  return parts.join(' ');
+}
+
+const BRIEF_CACHE_KEY = 'familjeskarm:briefing:v1';
+function cachedAiBriefing() {
+  try {
+    const c = JSON.parse(localStorage.getItem(BRIEF_CACHE_KEY) || 'null');
+    return c && c.day === todayIso() && c.text ? c.text : '';
+  } catch { return ''; }
+}
+async function refreshAiBriefing() {
+  const token = await store.getAccessToken?.();
+  if (!token) { toast('Visar smart lokal dagskoll (logga in för live Gemini AI)'); return; }
+  S.briefingBusy = true; render(false);
+  try {
+    const t = todayIso();
+    const wd = weather();
+    const di = Math.max(0, wd?.daily?.time?.indexOf(t) ?? 0);
+    const meal = mealFor(t);
+    const rec = meal && recipe(meal.recipe_id);
+    const res = await fetch('/api/home/briefing', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        time: nowHM(),
+        weather: wd?.current ? { temp: wd.current.temperature_2m, desc: wxText(wd.current.weather_code), rainProb: wd.daily?.precipitation_probability_max?.[di] || 0 } : null,
+        eventsToday: eventsOn(t).map(e => ({ title: e.title, start: e.start, person: P[e.person] || e.person })).slice(0, 8),
+        dinnerTonight: rec ? rec.title : null,
+        openTodosCount: (S.data.todos || []).filter(x => !x.done).length,
+      }),
+    });
+    const j = await res.json().catch(() => ({}));
+    if (res.ok && j.status === 'ok' && j.briefing) {
+      localStorage.setItem(BRIEF_CACHE_KEY, JSON.stringify({ day: t, text: j.briefing }));
+      toast('Dagskollen uppdaterad med Gemini AI ✨');
+    } else if (j.status === 'unconfigured') {
+      toast('Använder inbyggd dagskoll (lägg till GEMINI_API_KEY för live AI)');
+    } else {
+      toast('Kunde inte hämta AI-dagskoll just nu', true);
+    }
+  } catch {
+    toast('Offline — visar inbyggd dagskoll');
+  } finally {
+    S.briefingBusy = false; render(false);
+  }
+}
+
+function hemGlance() {
+  const g = roomGlanceStats();
+  const aiTxt = cachedAiBriefing();
+  const briefTxt = aiTxt || buildLocalBriefing();
+  return `<section class="hem-glance" aria-label="Hemma idag">
+    <div class="glance-row">
+      <button type="button" class="glance-chip g-mat" data-view-go="matsedel">${icon('meal')}<span>Ikväll: <b>${esc(g.dinnerTxt)}</b></span></button>
+      <button type="button" class="glance-chip g-rr" data-view-go="vaxter">${icon('plant')}<span>Rose &amp; Root: <b>${esc(g.plantTxt)}</b></span></button>
+      <button type="button" class="glance-chip g-hl" data-view-go="halsa">${icon('pulse')}<span>Hälsa: <b>${esc(g.healthTxt)}</b></span></button>
+      <button type="button" class="glance-chip g-ek" data-view-go="ekonomi">${icon('wallet')}<span>Ekonomi: <b>${esc(g.ekTxt)}</b></span></button>
+      <button type="button" class="glance-chip g-ai ${S.briefingOpen ? 'on' : ''}" data-act="toggleBriefing" aria-expanded="${S.briefingOpen}">${icon('sparkle')}<span>Dagskollen</span></button>
+    </div>
+    ${S.briefingOpen ? `<div class="briefing-card" role="region" aria-label="Dagskollen">
+      <div class="briefing-body"><span class="briefing-kicker">${icon('sparkle')}${aiTxt ? 'Dagskollen · AI' : 'Dagskollen'}</span>${esc(briefTxt)}</div>
+      <div class="briefing-acts">
+        <button type="button" class="pill" data-act="refreshBriefing" ${S.briefingBusy ? 'disabled' : ''}>${S.briefingBusy ? 'Tänker…' : '✨ AI-uppdatera'}</button>
+        <button type="button" class="pill" data-act="toggleBriefing" aria-label="Dölj Dagskollen">Dölj</button>
+      </div>
+    </div>` : ''}
+  </section>`;
+}
+
+function openRoomsDlg() {
+  const g = roomGlanceStats();
+  const inRoom = S.view === 'vaxter' || S.view === 'halsa' || S.view === 'ekonomi';
+  const backView = S.lastMainView || 'hem';
+  const backLabel = VIEWS.find(v => v[0] === backView)?.[2] || 'Hem';
+  const d = openDlg(`<div class="sheet">${hdr('Hushållets rum')}
+    <div class="sh-b">
+      ${inRoom ? `<button type="button" class="pill" data-room-go="${esc(backView)}" style="width:100%;justify-content:center;min-height:46px">${icon('left')}<span>Tillbaka till ${esc(backLabel)}</span></button>` : ''}
+      <div class="rooms-list">
+        <button type="button" class="room-card rr ${S.view === 'vaxter' ? 'on' : ''}" data-room-go="vaxter">
+          <div class="room-ico">${icon('plant')}</div>
+          <div class="room-body"><b>Rose &amp; Root</b><span>Mary Rose’s botanical journal, Plant Fika &amp; quests</span></div>
+          <span class="room-badge">${esc(g.plantTxt)}</span>
+        </button>
+        <button type="button" class="room-card hl ${S.view === 'halsa' ? 'on' : ''}" data-room-go="halsa">
+          <div class="room-ico">${icon('pulse')}</div>
+          <div class="room-body"><b>Hälsa</b><span>Dagens puls, steg, sömn, 2-veckorsexperiment &amp; kost</span></div>
+          <span class="room-badge">${esc(g.healthTxt)}</span>
+        </button>
+        <button type="button" class="room-card ek ${S.view === 'ekonomi' ? 'on' : ''}" data-room-go="ekonomi">
+          <div class="room-ico">${icon('wallet')}</div>
+          <div class="room-body"><b>Ekonomi</b><span>Månadsplan, budget, abonnemang, Avanza &amp; lån</span></div>
+          <span class="room-badge">${esc(g.ekTxt)}</span>
+        </button>
+      </div>
+    </div></div>`, '', false);
+  d.querySelectorAll('[data-room-go]').forEach(b => b.onclick = () => { const target = b.dataset.roomGo; closeDlg(); go(target); });
+}
+
 function hem() {
   const t = todayIso(), tm = addDays(t, 1); const ev = eventsOn(t), evT = eventsOn(tm);
   const todos = (S.data.todos || []).filter(x => !x.done).sort(todoSort); const doneN = (S.data.todos || []).length - todos.length;
@@ -914,6 +1107,7 @@ function hem() {
       <div class="summary">${nx ? `<div class="nextup">${nx}</div>` : summaryLine(ev, todos)}</div>
       <div class="household-legend"><span class="p-niklas"><i></i>Hubby</span><span class="p-sambo"><i></i>Wifey</span><span class="p-gemensamt"><i></i>Gemensamt</span></div>
     </section>
+    ${hemGlance()}
     <section class="card today"><header><div><h2>Idag</h2><div class="hsub">${summaryLine(ev, todos, true)}</div></div><button class="pill" data-act="newEvent" data-date="${t}">${icon('plus')}Händelse</button></header>
       ${nx ? `<div class="nextup m-only">${nx}</div>` : ''}
       ${allDay.length ? `<div class="allday">${allDay.map(e => `<span class="adchip p-${e.person}" ${evAttrs(e)}>${srcIcon(e)}${esc(e.title)}</span>`).join('')}</div>` : ''}
@@ -1039,6 +1233,10 @@ function inkop() {
   } else {
     groupsHtml = `<div class="card">${empty('cart', 'Inköpslistan är tom 🛒', 'Lägg till varor ovan eller hämta från veckans matsedel.')}</div>`;
   }
+  const staples = suggestQuickStaples(it, 8);
+  const staplesHtml = staples.length
+    ? `<div class="shop-staples" role="group" aria-label="Snabbval av vanliga varor"><span class="shop-staples-lbl">Snabbval:</span>${staples.map(s => `<button type="button" class="staple-chip" data-quick-shop="${esc(s)}">+ ${esc(s)}</button>`).join('')}</div>`
+    : '';
   return `<div class="bar"><div><h1>Inköpslista</h1><div class="sub">${open.length ? `${open.length} ${open.length === 1 ? 'vara' : 'varor'} kvar` : 'Inget kvar att handla'}${done.length ? ` · ${done.length} i korgen` : ''}</div></div>
     <div class="bar-acts">
       <div class="k-seg" role="group" aria-label="Gruppering">
@@ -1048,6 +1246,7 @@ function inkop() {
       <button class="pill" data-act="mealsToShopping">${icon('meal')}Från veckans matsedel</button>
     </div></div>
   <form class="quick" data-form="shop"><input name="title" placeholder="Lägg till vara…" required autocomplete="off" enterkeyhint="done" aria-label="Ny vara" maxlength="200"><button class="primary">${icon('plus')}<span>Lägg till</span></button></form>
+  ${staplesHtml}
   ${groupsHtml}
   ${done.length ? `<details class="card done-box" ${keepOpen('done-shop')}><summary>I korgen (${done.length})</summary><div class="list">${done.map(row).join('')}</div><button class="link" data-act="clearShop">${icon('trash')}Rensa avbockade</button></details>` : ''}`;
 }
@@ -1079,8 +1278,19 @@ function closeDlg() {
   d.classList.add('closing'); closeTimer = setTimeout(() => { d.classList.remove('closing'); d.close(); }, 180);
 }
 function requestCloseDlg() {
-  if (dlgDirty && !confirm('Du har osparade ändringar. Stäng formuläret ändå?')) return;
-  closeDlg();
+  const d = $('#dlg');
+  if (!dlgDirty || !d?.open) return closeDlg();
+  let bar = $('.sh-discard', d);
+  if (bar) return closeDlg(); // andra trycket på ×/Esc stänger direkt
+  bar = document.createElement('div');
+  bar.className = 'sh-discard';
+  bar.setAttribute('role', 'alert');
+  bar.innerHTML = `<span>Osparade ändringar</span><div class="sh-discard-acts"><button type="button" data-discard-keep>Fortsätt</button><button type="button" class="discard-yes" data-discard-yes>Släng &amp; stäng</button></div>`;
+  const foot = $('.sh-f', d);
+  if (foot) foot.before(bar); else ($('.sheet', d) || d).append(bar);
+  $('[data-discard-keep]', bar).onclick = e => { e.stopPropagation(); bar.remove(); };
+  $('[data-discard-yes]', bar).onclick = e => { e.stopPropagation(); closeDlg(); };
+  try { $('[data-discard-yes]', bar).focus({ preventScroll: true }); } catch {}
 }
 const hdr = title => `<header class="sh-h"><h2 id="dlg-title">${title}</h2><button type="button" class="round" data-close aria-label="Stäng">${icon('x')}</button></header>`;
 function form(title, body, onSubmit, extra = '', okText = 'Spara') {
@@ -1194,11 +1404,115 @@ function recipeDlg(r = { ingredients: [], steps: [] }) {
       const o = { title: v.title.trim(), image: (v.image || '').trim(), ingredients: lines(v.ingredients), steps: lines(v.steps) }; r.id ? await store.update('recipes', r.id, o) : await store.add('recipes', o); });
 }
 const lines = s => String(s || '').split('\n').map(x => x.trim()).filter(Boolean);
+// ---------- Live Kökstimers (fungerar både inuti Matlagningsläge och som flytande minipill)
+let kitchenTimers = [], kTimerSeq = 0, kTimerInterval = null;
+function fmtCountdown(sec) {
+  const s = Math.max(0, Math.ceil(sec));
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
+  return h > 0 ? `${h}:${pad2(m)}:${pad2(r)}` : `${pad2(m)}:${pad2(r)}`;
+}
+function playTimerChime() {
+  try {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    const ctx = new Ctx();
+    [523.25, 659.25, 783.99, 1046.5].forEach((freq, i) => {
+      const osc = ctx.createOscillator(), g = ctx.createGain();
+      osc.type = 'sine'; osc.frequency.value = freq;
+      g.gain.setValueAtTime(0.001, ctx.currentTime + i * 0.14);
+      g.gain.exponentialRampToValueAtTime(0.16, ctx.currentTime + i * 0.14 + 0.03);
+      g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + i * 0.14 + 0.36);
+      osc.connect(g); g.connect(ctx.destination);
+      osc.start(ctx.currentTime + i * 0.14);
+      osc.stop(ctx.currentTime + i * 0.14 + 0.38);
+    });
+  } catch {}
+}
+function timersBarHtml(cls = 'cook-timers') {
+  if (!kitchenTimers.length) return '';
+  const now = Date.now();
+  return `<div class="${cls}">${kitchenTimers.map(t => {
+    const rem = t.pausedLeft != null ? t.pausedLeft : Math.max(0, (t.endAt - now) / 1000);
+    return `<div class="ctimer ${t.done ? 'done' : ''}" data-ctimer="${t.id}">
+      <span>⏱</span>
+      <span class="ctimer-time" data-ctimer-readout="${t.id}">${t.done ? 'Klar!' : fmtCountdown(rem)}</span>
+      <span class="ctimer-lbl">${esc(t.label)}</span>
+      ${t.done ? '' : `<button type="button" data-ctimer-act="plus:${t.id}" title="+1 minut">+1m</button><button type="button" data-ctimer-act="pause:${t.id}">${t.pausedLeft != null ? '▶' : '⏸'}</button>`}
+      <button type="button" data-ctimer-act="del:${t.id}" aria-label="Stäng timer">✕</button>
+    </div>`;
+  }).join('')}</div>`;
+}
+function syncTimerDom() {
+  const now = Date.now();
+  let changed = false;
+  for (const t of kitchenTimers) {
+    if (!t.done && t.pausedLeft == null && now >= t.endAt) {
+      t.done = true; changed = true;
+      playTimerChime(); buzz(40);
+      toast(`⏰ Kökstimer klar: ${t.label}!`);
+      celebrate($('#floating-timers') || $('#dlg'));
+    }
+  }
+  const floatEl = $('#floating-timers');
+  const inRecipeDlg = $('#dlg')?.open && $('.recipe-v', $('#dlg'));
+  if (floatEl) {
+    const showFloat = kitchenTimers.length > 0 && !inRecipeDlg;
+    floatEl.hidden = !showFloat;
+    if (showFloat) floatEl.innerHTML = timersBarHtml('cook-timers');
+  }
+  if (inRecipeDlg) {
+    const box = $('[data-recipe-timers]', $('#dlg'));
+    if (box && (changed || box.children.length !== (kitchenTimers.length ? 1 : 0))) {
+      box.innerHTML = timersBarHtml('cook-timers');
+    } else {
+      kitchenTimers.forEach(t => {
+        const rd = $(`[data-ctimer-readout="${t.id}"]`, $('#dlg'));
+        if (rd) rd.textContent = t.done ? 'Klar!' : fmtCountdown(t.pausedLeft != null ? t.pausedLeft : Math.max(0, (t.endAt - now) / 1000));
+      });
+    }
+  }
+  if (!kitchenTimers.length && kTimerInterval) { clearInterval(kTimerInterval); kTimerInterval = null; }
+}
+function startKitchenTimer(seconds, label) {
+  const id = ++kTimerSeq;
+  kitchenTimers.push({ id, label, endAt: Date.now() + seconds * 1000, pausedLeft: null, done: false });
+  if (!kTimerInterval) kTimerInterval = setInterval(syncTimerDom, 500);
+  buzz(12);
+  syncTimerDom();
+  toast(`⏱ Timer startad: ${fmtCountdown(seconds)} (${label})`);
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-ctimer-act]');
+  if (!b) return;
+  e.preventDefault(); e.stopPropagation();
+  const [act, rawId] = b.dataset.ctimerAct.split(':');
+  const id = Number(rawId);
+  const t = kitchenTimers.find(x => x.id === id);
+  if (!t) return;
+  if (act === 'del') kitchenTimers = kitchenTimers.filter(x => x.id !== id);
+  else if (act === 'plus') {
+    if (t.pausedLeft != null) t.pausedLeft += 60; else t.endAt += 60000;
+    t.done = false;
+  } else if (act === 'pause') {
+    if (t.pausedLeft != null) { t.endAt = Date.now() + t.pausedLeft * 1000; t.pausedLeft = null; }
+    else t.pausedLeft = Math.max(0, (t.endAt - Date.now()) / 1000);
+  }
+  const box = $('#dlg')?.open ? $('[data-recipe-timers]', $('#dlg')) : null;
+  if (box) box.innerHTML = timersBarHtml('cook-timers');
+  syncTimerDom();
+});
+
 function showRecipe(r) {
   if (!r) return;
   let cookMode = false;
   let scale = 1; // 0.5 (2 port), 1 (4 port), 1.5 (6 port)
   const doneIng = new Set(), doneStep = new Set();
+
+  const renderStepHtml = (stepTxt, idx) => {
+    const timers = extractStepTimers(stepTxt);
+    const chips = timers.map(tm => `<button type="button" class="step-timer-chip" data-start-timer="${tm.seconds}:${esc(`${r.title} · Steg ${idx + 1}`)}" title="Starta timer på ${esc(tm.label)}">⏱ ${esc(tm.label)}</button>`).join('');
+    return `${esc(stepTxt)}${chips}`;
+  };
 
   const paint = () => {
     const ings = ingr(r), stps = stepsOf(r);
@@ -1213,12 +1527,13 @@ function showRecipe(r) {
             <button type="button" class="pill ${cookMode ? 'k-acc' : ''}" id="rcook">👨‍🍳 ${cookMode ? 'Normal vy' : 'Matlagningsläge'}</button>
           </div>
         </div>
+        <div data-recipe-timers>${timersBarHtml('cook-timers')}</div>
         ${ings.length || stps.length ? `<div class="rv-cols">
           <section><h3>Ingredienser${cookMode ? ' <small class="muted">(tryck för att bocka av)</small>' : ''}</h3>
             ${ings.length ? `<ul class="ing">${ings.map((i, idx) => `<li class="${doneIng.has(idx) ? 'checked' : ''}" data-ring="${idx}" role="button" tabindex="0">${esc(scaleIngredient(i, scale))}</li>`).join('')}</ul>` : '<p class="muted">Inga ingredienser.</p>'}
           </section>
-          <section><h3>Gör så här${cookMode ? ' <small class="muted">(tryck på klart steg)</small>' : ''}</h3>
-            ${stps.length ? `<ol class="steps">${stps.map((i, idx) => `<li class="${doneStep.has(idx) ? 'checked' : ''}" data-rstep="${idx}" role="button" tabindex="0">${esc(i)}</li>`).join('')}</ol>` : '<p class="muted">Inga steg.</p>'}
+          <section><h3>Gör så här${cookMode ? ' <small class="muted">(tryck på steg eller ⏱ timer)</small>' : ''}</h3>
+            ${stps.length ? `<ol class="steps">${stps.map((i, idx) => `<li class="${doneStep.has(idx) ? 'checked' : ''}" data-rstep="${idx}" role="button" tabindex="0">${renderStepHtml(i, idx)}</li>`).join('')}</ol>` : '<p class="muted">Inga steg.</p>'}
           </section>
         </div>` : `<p class="muted">Receptet saknar ingredienser och steg än. Tryck på <b>Ändra</b> för att fylla i.</p>`}
       </div>
@@ -1230,10 +1545,21 @@ function showRecipe(r) {
         <button class="primary" data-close>Klar</button>
       </footer></div>`, 'wide', false);
 
+    syncTimerDom();
     $('#rcook', d).onclick = () => { cookMode = !cookMode; paint(); };
     d.querySelectorAll('[data-rscale]').forEach(b => b.onclick = () => { scale = Number(b.dataset.rscale) || 1; paint(); });
     d.querySelectorAll('[data-ring]').forEach(li => li.onclick = () => { const i = +li.dataset.ring; doneIng.has(i) ? doneIng.delete(i) : doneIng.add(i); li.classList.toggle('checked', doneIng.has(i)); buzz(6); });
-    d.querySelectorAll('[data-rstep]').forEach(li => li.onclick = () => { const i = +li.dataset.rstep; doneStep.has(i) ? doneStep.delete(i) : doneStep.add(i); li.classList.toggle('checked', doneStep.has(i)); buzz(6); });
+    d.querySelectorAll('[data-start-timer]').forEach(btn => btn.onclick = ev => {
+      ev.preventDefault(); ev.stopPropagation();
+      const idx = btn.dataset.startTimer.indexOf(':');
+      const sec = Number(btn.dataset.startTimer.slice(0, idx));
+      const lbl = btn.dataset.startTimer.slice(idx + 1);
+      if (sec > 0) startKitchenTimer(sec, lbl);
+    });
+    d.querySelectorAll('[data-rstep]').forEach(li => li.onclick = ev => {
+      if (ev.target.closest('[data-start-timer]')) return;
+      const i = +li.dataset.rstep; doneStep.has(i) ? doneStep.delete(i) : doneStep.add(i); li.classList.toggle('checked', doneStep.has(i)); buzz(6);
+    });
     if ($('#rshop', d)) $('#rshop', d).onclick = async () => {
       const scaled = ings.map(i => scaleIngredient(i, scale));
       const added = await hlAddShoppingItems(scaled, r.title);
@@ -1539,7 +1865,7 @@ function settings() {
     } catch (err) { toast('Kunde inte radera allt: ' + friendly(err), true); b.disabled = false; b.classList.remove('busy'); }
     refresh();
   };
-  if ($('#seed')) $('#seed').onclick = async () => { await store.reset(); closeDlg(); };
+  if ($('#seed')) $('#seed').onclick = async () => { localStorage.removeItem('familjeskarm:health:v1'); await store.reset(); closeDlg(); };
   if ($('#out')) $('#out').onclick = async () => { if (!confirm('Logga ut från den här enheten?')) return; await store.signOut(); forgetAllFeeds(); d.close(); loginScreen(); };
 }
 
@@ -1563,6 +1889,18 @@ document.addEventListener('click', async e => {
     const label = { todos: 'Uppgiften togs bort', shopping_items: 'Varan togs bort', meal_plan: 'Middagen togs bort' }[t];
     setTimeout(() => removeUndo(t, id, label), reduceMotion ? 0 : 160); return; }
   const fl = el.closest('[data-filter]'); if (fl) { const p = fl.dataset.filter; if (S.filter.has(p) && S.filter.size === 1) return toast('Minst en person måste visas'); S.filter.has(p) ? S.filter.delete(p) : S.filter.add(p); return render(false); }
+  const qs = el.closest('[data-quick-shop]');
+  if (qs) {
+    const title = qs.dataset.quickShop;
+    if (!title) return;
+    qs.disabled = true;
+    try {
+      await store.add('shopping_items', { title, done: false, person: 'gemensamt' });
+      buzz(8);
+      toast(`${title} lades i Inköp ✓`);
+    } catch (err) { toast('Kunde inte spara: ' + friendly(err), true); qs.disabled = false; }
+    return;
+  }
   const vg = el.closest('[data-view-go]'); if (vg) return go(vg.dataset.viewGo);
   const sm = el.closest('[data-shop-mode]'); if (sm) { localStorage.setItem('fs-shop-mode', sm.dataset.shopMode); return render(false); }
   if (el.closest('#dlg')) return;
@@ -1571,6 +1909,8 @@ document.addEventListener('click', async e => {
   const rc = el.closest('[data-recipe]'); if (rc && !el.closest('[data-act]')) return showRecipe(recipe(rc.dataset.recipe));
   const a = el.closest('[data-act]'); if (!a) return;
   const act = a.dataset.act;
+  if (act === 'toggleBriefing') { S.briefingOpen = !S.briefingOpen; render(false); return; }
+  if (act === 'refreshBriefing') { refreshAiBriefing(); return; }
   if (act === 'prev' || act === 'next') { S.week = new Date(S.week); S.week.setDate(S.week.getDate() + (act === 'prev' ? -7 : 7)); render(); }
   if (act === 'thisweek') { S.week = thisMonday(); render(); }
   if (act === 'showPast') { S.showPast = true; render(false); }
@@ -1603,8 +1943,28 @@ document.addEventListener('change', e => {
   const done = e.target.checked, tbl = t ? 'todos' : 'shopping_items', id = t || s;
   document.querySelectorAll(`[data-${t ? 'todo' : 'shop'}="${id}"]`).forEach(cb => { cb.checked = done; const row = cb.closest('.row-item,.wtd'); row?.classList.toggle('done', done); if (done) row?.classList.add('pop'); });
   const rec = (S.data[tbl] || []).find(x => x.id === id); if (rec) rec.done = done; // optimistiskt, så att en omritning inte visar gammalt läge
-  setTimeout(async () => { try { await store.update(tbl, id, { done }); if (rec && isEkSource(rec.source)) ekApp?.applyTodoCheck(rec.source, done).catch(err => console.warn('ek sync', err)); if (rec && isRrSource(rec.source)) rrApp?.applyExternalTaskCheck(rec.source.slice(5), done).catch(err => console.warn('rr sync', err)); } catch (err) { toast('Kunde inte spara: ' + friendly(err), true); refresh(); } }, reduceMotion ? 0 : 450);
+  setTimeout(async () => { try { await store.update(tbl, id, { done }); if (rec && isEkSource(rec.source)) ensureEkApp().then(a => a?.applyTodoCheck(rec.source, done)).catch(err => console.warn('ek sync', err)); if (rec && isRrSource(rec.source)) ensureRrApp().then(a => a?.applyExternalTaskCheck(rec.source.slice(5), done)).catch(err => console.warn('rr sync', err)); } catch (err) { toast('Kunde inte spara: ' + friendly(err), true); refresh(); } }, reduceMotion ? 0 : 450);
 });
+// Svep horisontellt på platta/mobil för att bläddra vecka i Kalender & Matsedel
+let weekSwipe = null;
+document.addEventListener('touchstart', e => {
+  if (touchDrag || $('#dlg')?.open || (S.view !== 'kalender' && S.view !== 'matsedel')) { weekSwipe = null; return; }
+  if (e.touches.length !== 1 || e.target.closest('input,textarea,select,[data-touch-drag],.filters')) { weekSwipe = null; return; }
+  const t = e.touches[0];
+  weekSwipe = { x: t.clientX, y: t.clientY, t: Date.now() };
+}, { passive: true });
+document.addEventListener('touchend', e => {
+  if (!weekSwipe || touchDrag || $('#dlg')?.open) return;
+  const s = weekSwipe; weekSwipe = null;
+  const t = e.changedTouches?.[0]; if (!t) return;
+  const dx = t.clientX - s.x, dy = t.clientY - s.y;
+  if (Date.now() - s.t < 650 && Math.abs(dx) > 78 && Math.abs(dx) > Math.abs(dy) * 2.1) {
+    S.week = new Date(S.week);
+    S.week.setDate(S.week.getDate() + (dx < 0 ? 7 : -7));
+    buzz(8);
+    render();
+  }
+}, { passive: true });
 document.addEventListener('submit', async e => {
   const f = e.target.dataset.form; if (!f) return; e.preventDefault(); const v = Object.fromEntries(new FormData(e.target)); const title = (v.title || '').trim(); if (!title) return;
   const b = $('.primary', e.target); b.disabled = true;

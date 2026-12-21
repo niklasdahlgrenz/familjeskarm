@@ -678,13 +678,18 @@ export function mountFinanceView(host, appStore, { toast, icon, esc, onMonthly, 
         return `<circle class="ek-fpt" data-y="${y}" data-nw="${esc(fmt(p.nw))}" data-av="${esc(fmt(p.avEq))}" data-cash="${esc(fmt(p.cash))}" data-debt="${esc(fmt(p.mort + p.csn + p.avLoan))}" cx="${xP(y * 12).toFixed(1)}" cy="${yP(p.nw).toFixed(1)}" r="6" fill="#4f7cff" stroke="var(--solid)" stroke-width="2" style="cursor:pointer"/>`;
       }).join('');
 
+      const diffAlert = diff10 > 0
+        ? `<div class="ek-alert good">Med <strong>${amt(fmt(ui.fc.save) + '/mån')}</strong> blir du <strong class="ek-green">+${amt(fmt(diff10))} rikare om 10 år</strong> (Nettoförmögenhet <strong>${amt(fmt(np.series[120].nw))}</strong> vs ${amt(fmt(op.series[120].nw))} vid gamla takten).</div>`
+        : diff10 < 0
+          ? `<div class="ek-alert warn">Med <strong>${amt(fmt(ui.fc.save) + '/mån')}</strong> blir skillnaden <strong>${amt(fmtSigned(diff10))} om 10 år</strong> (Nettoförmögenhet <strong>${amt(fmt(np.series[120].nw))}</strong> vs ${amt(fmt(op.series[120].nw))} vid gamla takten).</div>`
+          : `<div class="ek-alert info">Med <strong>${amt(fmt(ui.fc.save) + '/mån')}</strong> landar du på <strong>samma nettoförmögenhet om 10 år</strong> (<strong>${amt(fmt(np.series[120].nw))}</strong>).</div>`;
       body = `<div class="ek-grid ek-g4">
         <div class="ek-kpi"><div class="ek-kpi-lbl">Avanza-kredit 0 kr</div><div class="ek-kpi-val ek-green">${paySafe ? (np.ms.credit0 || 'Ej släckt') : 'Behålls'}</div></div>
         <div class="ek-kpi"><div class="ek-kpi-lbl">Full buffert (${fmt(ui.fc.buf)})</div><div class="ek-kpi-val ek-cyan">${paySafe ? (np.ms.bufFull || '>10 år') : 'Ej prio'}</div></div>
         <div class="ek-kpi"><div class="ek-kpi-lbl">500 000 kr på Avanza</div><div class="ek-kpi-val ek-blue">${np.ms.av500k || '>10 år'}</div></div>
         <div class="ek-kpi"><div class="ek-kpi-lbl">1 000 000 kr netto</div><div class="ek-kpi-val ek-amber">${np.ms.nw1m || '>10 år'}</div></div>
       </div>
-      <div class="ek-alert good">Med <strong>${amt(fmt(ui.fc.save) + '/mån')}</strong> blir du <strong class="ek-green">+${amt(fmt(diff10))} rikare om 10 år</strong> (Nettoförmögenhet <strong>${amt(fmt(np.series[120].nw))}</strong> vs ${amt(fmt(op.series[120].nw))} vid gamla takten).</div>
+      ${diffAlert}
       <div class="ek-grid ek-g2">
         <section class="ek-card">
           <div class="ek-card-h"><h3>10-årsprognos</h3><span class="ek-sub">Tryck/hovra på punkterna</span></div>
@@ -712,10 +717,10 @@ export function mountFinanceView(host, appStore, { toast, icon, esc, onMonthly, 
         </section>
       </div>
       <section class="ek-card"><div class="ek-tscroll"><table class="ek-tbl">
-        <thead><tr><th>År</th><th class="num">Avanza (netto)</th><th class="num">Totala skulder</th><th class="num">Nettoförmögenhet</th><th class="num">Bättre än gamla planen</th></tr></thead>
+        <thead><tr><th>År</th><th class="num">Avanza (netto)</th><th class="num">Totala skulder</th><th class="num">Nettoförmögenhet</th><th class="num">Mot gamla planen</th></tr></thead>
         <tbody>${[1, 2, 3, 5, 7, 10].map(y => {
-          const p = np.series[y * 12], o = op.series[y * 12];
-          return `<tr><td><strong>${2026 + y}</strong></td><td class="num ek-green">${amt(fmt(p.avEq))}</td><td class="num ek-red">${amt(fmt(p.mort + p.csn + p.avLoan))}</td><td class="num ek-blue"><strong>${amt(fmt(p.nw))}</strong></td><td class="num ek-green">+${amt(fmt(p.nw - o.nw))}</td></tr>`;
+          const p = np.series[y * 12], o = op.series[y * 12], delta = p.nw - o.nw;
+          return `<tr><td><strong>${2026 + y}</strong></td><td class="num ek-green">${amt(fmt(p.avEq))}</td><td class="num ek-red">${amt(fmt(p.mort + p.csn + p.avLoan))}</td><td class="num ek-blue"><strong>${amt(fmt(p.nw))}</strong></td><td class="num ${delta >= 0 ? 'ek-green' : 'ek-amber'}">${amt(fmtSigned(delta))}</td></tr>`;
         }).join('')}</tbody>
       </table></div></section>`;
     } else if (ui.wealthSub === 'avanza') {
@@ -733,8 +738,9 @@ export function mountFinanceView(host, appStore, { toast, icon, esc, onMonthly, 
       const newLtv = loan / Math.max(1, newSec) * 100;
       const sBadge = newLtv > 35 ? '<span class="ek-tag red">Hög risk / dyr ränta</span>' : newLtv > 25 ? '<span class="ek-tag amber">Högre räntetrappa</span>' : '<span class="ek-tag green">Hanterbar</span>';
 
+      const ytd = Number(s.avanza.ytd_return_pct || 0);
       body = `<div class="ek-grid ek-g4">
-        <div class="ek-kpi"><div class="ek-kpi-lbl">Värdepapper (brutto)</div><div class="ek-kpi-val ek-green">${amt(fmt(secTot))}</div><div class="ek-kpi-sub">+${(s.avanza.ytd_return_pct || 0).toFixed(2)}% i år</div></div>
+        <div class="ek-kpi"><div class="ek-kpi-lbl">Värdepapper (brutto)</div><div class="ek-kpi-val ek-green">${amt(fmt(secTot))}</div><div class="ek-kpi-sub">${ytd >= 0 ? '+' : ''}${ytd.toFixed(2)}% i år</div></div>
         <div class="ek-kpi"><div class="ek-kpi-lbl">Eget kapital (netto)</div><div class="ek-kpi-val ek-blue">${amt(fmt(eq))}</div><div class="ek-kpi-sub">Värdepapper minus kredit</div></div>
         <div class="ek-kpi"><div class="ek-kpi-lbl">Värdepapperskredit</div><div class="ek-kpi-val ek-red">−${amt(fmt(loan))}</div><div class="ek-kpi-sub">${(loan / Math.max(1, secTot) * 100).toFixed(1)}% LTV · ${(secTot / Math.max(1, eq)).toFixed(2)}× hävstång</div></div>
         <div class="ek-kpi"><div class="ek-kpi-lbl">Courtage &amp; FX (12 mån)</div><div class="ek-kpi-val ek-amber">${amt(fmt((avs.courtage || 0) + (avs.fx_est || 0)))}</div><div class="ek-kpi-sub">${avs.small_buys || 0} småköp &lt; 3 000 kr</div></div>
@@ -756,24 +762,27 @@ export function mountFinanceView(host, appStore, { toast, icon, esc, onMonthly, 
           <div class="ek-card-h"><h3>Kärna / Spets (Global Index)</h3><span class="ek-sub">Utan att sälja dagens aktier</span></div>
           <div class="ek-fld" style="margin-bottom:10px"><label><span>Nysparande till Avanza</span><strong>${amt(fmt(ui.csMo) + '/mån')}</strong></label><input type="range" class="ek-range" min="3000" max="20000" step="1000" value="${ui.csMo}" data-ek-bind="csMo"></div>
           <div class="ek-fld" style="margin-bottom:12px"><label><span>Fördelning nysparande</span><strong>${ui.csPct}% Global Index / ${100 - ui.csPct}% Spets</strong></label><input type="range" class="ek-range" min="50" max="100" step="5" value="${ui.csPct}" data-ek-bind="csPct"></div>
-          <table class="ek-tbl"><thead><tr><th>Horisont</th><th class="num">Global Index</th><th class="num">Spets/AI</th><th class="num">Totalt</th></tr></thead>
+          <div class="ek-tscroll"><table class="ek-tbl"><thead><tr><th>Horisont</th><th class="num">Global Index</th><th class="num">Spets/AI</th><th class="num">Totalt</th></tr></thead>
           <tbody>${[12, 24, 36].map(m => {
             const idx = ui.csMo * m * (ui.csPct / 100);
             const sat = eq + ui.csMo * m * ((100 - ui.csPct) / 100);
             const tot = Math.max(1, idx + sat);
             return `<tr><td>År ${m / 12}</td><td class="num ek-green">${amt(fmt(idx))} (${Math.round(idx / tot * 100)}%)</td><td class="num ek-amber">${amt(fmt(sat))} (${Math.round(sat / tot * 100)}%)</td><td class="num"><strong>${amt(fmt(tot))}</strong></td></tr>`;
-          }).join('')}</tbody></table>
+          }).join('')}</tbody></table></div>
         </section>
         <section class="ek-card">
           <div class="ek-card-h"><h3>Innehav (${s.avanza.holdings.length} st)</h3></div>
           <div class="ek-tscroll" style="max-height:360px"><table class="ek-tbl">
             <thead><tr><th>Bolag</th><th class="num">Värde</th><th class="num">Andel</th><th class="num">Avkastning</th></tr></thead>
-            <tbody>${s.avanza.holdings.map(h => `<tr>
+            <tbody>${s.avanza.holdings.map(h => {
+              const pct = Number(h.pnl_pct || 0);
+              return `<tr>
               <td><strong>${esc(h.name)}</strong><div class="ek-sub">${h.shares} st · ${esc(h.sector)} (${esc(h.ccy)})</div></td>
               <td class="num">${amt(fmt(h.value))}</td>
               <td class="num">${(h.value / Math.max(1, secTot) * 100).toFixed(1)}%</td>
-              <td class="num ${h.pnl_sek >= 0 ? 'ek-green' : 'ek-red'}">+${Number(h.pnl_pct || 0).toFixed(1)}%</td>
-            </tr>`).join('')}</tbody>
+              <td class="num ${h.pnl_sek >= 0 ? 'ek-green' : 'ek-red'}">${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%</td>
+            </tr>`;
+            }).join('')}</tbody>
           </table></div>
         </section>
       </div>`;
@@ -1056,21 +1065,23 @@ export function mountFinanceView(host, appStore, { toast, icon, esc, onMonthly, 
             : renderTx(st);
 
     host.innerHTML = `<div class="ek-shell">
-      <header class="ek-top">
-        <div class="ek-tabs" role="tablist" aria-label="Ekonomi-flikar">
-          <button type="button" class="ek-tab ${ui.tab === 'today' ? 'on' : ''}" data-ek-tab="today">Idag &amp; Månad <span class="ek-badge ${doneCnt === MONTHLY_TASKS.length ? 'good' : ''}">${doneCnt}/${MONTHLY_TASKS.length}</span></button>
-          <button type="button" class="ek-tab ${ui.tab === 'budget' ? 'on' : ''}" data-ek-tab="budget">Budget &amp; Abonnemang <span class="ek-badge warn">${alertCnt}</span></button>
-          <button type="button" class="ek-tab ${ui.tab === 'wealth' ? 'on' : ''}" data-ek-tab="wealth">Avanza &amp; Prognos</button>
-          <button type="button" class="ek-tab ${ui.tab === 'shared' ? 'on' : ''}" data-ek-tab="shared">${esc(st.snap.profile?.shared_label || 'Delat')}</button>
-          <button type="button" class="ek-tab ${ui.tab === 'tx' ? 'on' : ''}" data-ek-tab="tx">Transaktioner <span class="ek-badge">${st.txs.length}</span></button>
-        </div>
-        <div class="ek-actions">
-          <span class="ek-tag ${st.syncMode === 'supabase' ? 'green' : st.syncMode === 'needs_migration' ? 'amber' : ''}">${syncLabel}</span>
-          <button type="button" class="ek-btn ek-pri sm" data-ek-act="openWizard">✨ Månadsguide</button>
-          <button type="button" class="ek-btn ico ${ui.blur ? 'on' : ''}" data-ek-act="toggleBlur" title="${ui.blur ? 'Visa belopp' : 'Dölj belopp'}" aria-label="${ui.blur ? 'Visa belopp' : 'Dölj belopp'}">${icon(ui.blur ? 'eyeoff' : 'eye')}</button>
-          <button type="button" class="ek-btn ico" data-ek-act="lock" title="Lås Ekonomi" aria-label="Lås Ekonomi">${icon('lock')}</button>
-        </div>
-      </header>
+      <div class="ek-top-wrap">
+        <header class="ek-top">
+          <div class="ek-tabs" role="tablist" aria-label="Ekonomi-flikar">
+            <button type="button" class="ek-tab ${ui.tab === 'today' ? 'on' : ''}" data-ek-tab="today">Idag &amp; Månad <span class="ek-badge ${doneCnt === MONTHLY_TASKS.length ? 'good' : ''}">${doneCnt}/${MONTHLY_TASKS.length}</span></button>
+            <button type="button" class="ek-tab ${ui.tab === 'budget' ? 'on' : ''}" data-ek-tab="budget">Budget &amp; Abonnemang <span class="ek-badge warn">${alertCnt}</span></button>
+            <button type="button" class="ek-tab ${ui.tab === 'wealth' ? 'on' : ''}" data-ek-tab="wealth">Avanza &amp; Prognos</button>
+            <button type="button" class="ek-tab ${ui.tab === 'shared' ? 'on' : ''}" data-ek-tab="shared">${esc(st.snap.profile?.shared_label || 'Delat')}</button>
+            <button type="button" class="ek-tab ${ui.tab === 'tx' ? 'on' : ''}" data-ek-tab="tx">Transaktioner <span class="ek-badge">${st.txs.length}</span></button>
+          </div>
+          <div class="ek-actions">
+            <span class="ek-tag ${st.syncMode === 'supabase' ? 'green' : st.syncMode === 'needs_migration' ? 'amber' : ''}">${syncLabel}</span>
+            <button type="button" class="ek-btn ek-pri sm" data-ek-act="openWizard">✨ Månadsguide</button>
+            <button type="button" class="ek-btn ico ${ui.blur ? 'on' : ''}" data-ek-act="toggleBlur" title="${ui.blur ? 'Visa belopp' : 'Dölj belopp'}" aria-label="${ui.blur ? 'Visa belopp' : 'Dölj belopp'}">${icon(ui.blur ? 'eyeoff' : 'eye')}</button>
+            <button type="button" class="ek-btn ico" data-ek-act="lock" title="Lås Ekonomi" aria-label="Lås Ekonomi">${icon('lock')}</button>
+          </div>
+        </header>
+      </div>
       ${st.syncMode === 'needs_migration' ? `<div class="ek-alert warn"><strong>Supabase-tabeller för Ekonomi saknas ännu:</strong> Kör block <code>005</code> i <code>supabase/schema.sql</code> i Supabase SQL Editor för molnsynk. Ändringar sparas lokalt så länge.</div>` : ''}
       ${content}
       <input type="file" id="ekCsvIn" accept=".csv,text/csv" multiple hidden>

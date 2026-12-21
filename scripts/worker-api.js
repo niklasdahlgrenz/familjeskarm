@@ -258,6 +258,7 @@ async function healthIngest(req, u) {
   const auth = req.headers.get('Authorization') || '';
   const bearer = /^Bearer\s+(\S+)$/i.exec(auth)?.[1] || '';
   const token = (bearer || req.headers.get('X-Health-Token') || u.searchParams.get('token') || '').trim();
+  if (!rateLimitOk(req, 'health_ingest', 30, 60000)) return J('rate limit exceeded', 429);
   if (token.length < 24) return J('unauthorized', 401);
   let buf;
   try { buf = await readCapped(req, MAX_HEALTH_BODY); } catch (e) { return J(e?.name === 'TooLarge' ? 'payload too large' : 'bad body', e?.name === 'TooLarge' ? 413 : 400); }
@@ -285,10 +286,29 @@ async function healthIngest(req, u) {
   }
 }
 
-// /api/health/coach — valfri live Gemini-AI för hälsomedveten matsedel + vaneexperiment-insikt.
+// Enkel per-IP sliding-window rate limiter i Worker-minnet (skyddar webhook-tokens & Gemini-endpoints mot missbruk)
+const RL_BUCKETS = new Map();
+function rateLimitOk(req, bucket, limit = 25, windowMs = 60000) {
+  const ip = (req.headers?.get?.('CF-Connecting-IP') || 'local').slice(0, 64);
+  const key = `${bucket}:${ip}`;
+  const now = Date.now();
+  const hits = (RL_BUCKETS.get(key) || []).filter(ts => now - ts < windowMs);
+  if (hits.length >= limit) { RL_BUCKETS.set(key, hits); return false; }
+  hits.push(now);
+  RL_BUCKETS.set(key, hits);
+  if (RL_BUCKETS.size > 500) {
+    for (const [k, arr] of RL_BUCKETS) {
+      if (!arr.length || now - arr[arr.length - 1] >= windowMs) RL_BUCKETS.delete(k);
+    }
+  }
+  return true;
+}
+
+// /api/health/coach — valfri live Gemini-AI för hälsomedveten matsedel + vaneexperiment-insikt (på svenska).
 // Kräver inloggad Supabase-session (verifieras via RLS på health_profiles) och Cloudflare Worker-hemlighet GEMINI_API_KEY.
 async function healthCoach(req, env) {
   if (req.method !== 'POST') return new Response(null, { status: 405, headers: { Allow: 'POST' } });
+  if (!rateLimitOk(req, 'ai', 20, 60000)) return J('rate limit exceeded', 429);
   const auth = req.headers.get('Authorization') || '';
   if (!/^Bearer \S+$/.test(auth)) return J('unauthorized', 401);
   if (!env.GEMINI_API_KEY) {
@@ -303,11 +323,11 @@ async function healthCoach(req, env) {
   let input;
   try { input = JSON.parse(new TextDecoder().decode(await readCapped(req, 64 * 1024))); } catch { return J('invalid json', 400); }
   const prompt = [
-    'You are a warm, practical Swedish household nutrition & recovery assistant.',
-    'Based ONLY on this anonymized health snapshot (no medical diagnosis!), return strict JSON with:',
-    '{ "coachNote": "2 crisp sentences in English combining recovery status + active experiment insight",',
-    '  "meals": [ { "title": "Swedish dinner title", "why": "1 short English sentence linking to health state", "tags": ["2-3 short tags"], "ingredients": ["5-7 Swedish grocery items"], "steps": ["3 concise Swedish cooking steps"] } ] }',
-    'Return exactly 3 practical 20-30 min Swedish weeknight dinners (avoid duplicates of already planned meals).',
+    'Du är en varm, praktisk svensk hälso- och matlagningscoach för ett hushåll.',
+    'Utifrån denna anonymiserade hälsobild (ingen medicinsk diagnos!), svara på SVENSKA i strikt JSON:',
+    '{ "coachNote": "2 korta meningar på svenska som väver ihop återhämtning + aktivt 2-veckorsexperiment",',
+    '  "meals": [ { "title": "Svensk middagsrätt", "why": "1 kort mening på svenska kopplad till dagsformen", "tags": ["2-3 korta svenska taggar"], "ingredients": ["5-7 svenska matvaror"], "steps": ["3 korta tillagningssteg på svenska"] } ] }',
+    'Föreslå exakt 3 praktiska svenska vardagsmiddagar (20–30 min, undvik dubbletter av redan planerade rätter).',
     'Snapshot JSON: ' + JSON.stringify(input),
   ].join('\n');
 
@@ -380,6 +400,7 @@ async function verifyHouseholdAuth(req) {
 
 async function kitchenImport(req, env) {
   if (req.method !== 'POST') return new Response(null, { status: 405, headers: { Allow: 'POST' } });
+  if (!rateLimitOk(req, 'ai', 20, 60000)) return J('rate limit exceeded', 429);
   if (!(await verifyHouseholdAuth(req))) return J('unauthorized', 401);
   let body;
   try { body = JSON.parse(new TextDecoder().decode(await readCapped(req, 3 * 1024 * 1024))); } catch { return J('invalid json', 400); }
@@ -427,6 +448,7 @@ async function kitchenImport(req, env) {
 
 async function kitchenAi(req, env) {
   if (req.method !== 'POST') return new Response(null, { status: 405, headers: { Allow: 'POST' } });
+  if (!rateLimitOk(req, 'ai', 20, 60000)) return J('rate limit exceeded', 429);
   if (!(await verifyHouseholdAuth(req))) return J('unauthorized', 401);
   if (!env.GEMINI_API_KEY) {
     return new Response(JSON.stringify({ status: 'unconfigured' }), { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
@@ -449,6 +471,40 @@ async function kitchenAi(req, env) {
     const gd = await gr.json();
     const parsed = JSON.parse(gd?.candidates?.[0]?.content?.parts?.[0]?.text || '{}');
     return new Response(JSON.stringify({ status: 'ok', meals: Array.isArray(parsed.meals) ? parsed.meals.slice(0, 7) : [] }), {
+      status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+    });
+  } catch { return J('ai response invalid', 502); }
+}
+
+// /api/home/briefing — lugn 2-meningars svensk Dagskoll för Hem-vyn (väder i Mölndal + dagens schema + kvällens middag)
+async function homeBriefing(req, env) {
+  if (req.method !== 'POST') return new Response(null, { status: 405, headers: { Allow: 'POST' } });
+  if (!rateLimitOk(req, 'ai', 20, 60000)) return J('rate limit exceeded', 429);
+  if (!(await verifyHouseholdAuth(req))) return J('unauthorized', 401);
+  if (!env.GEMINI_API_KEY) {
+    return new Response(JSON.stringify({ status: 'unconfigured' }), { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
+  }
+  let input;
+  try { input = JSON.parse(new TextDecoder().decode(await readCapped(req, 32 * 1024))); } catch { return J('invalid json', 400); }
+  const prompt = [
+    'Du skriver "Dagskollen" på ett svenskt pars (Hubby & Wifey) väggskärm i Mölndal.',
+    'Skriv exakt 2 korta, varma och praktiska meningar på svenska (inga emojis i texten, inget hälsningsord).',
+    'Väv naturligt ihop väder/regnrisk, dagens viktigaste hålltider och kvällens planerade middag (eller tips om ingen middag är vald).',
+    'Returnera strikt JSON: {"briefing":"..."}',
+    'Data: ' + JSON.stringify(input),
+  ].join('\n');
+  try {
+    const model = env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
+    const gr = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(env.GEMINI_API_KEY)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { responseMimeType: 'application/json', temperature: 0.5 } }),
+      signal: AbortSignal.timeout(20000),
+    });
+    if (!gr.ok) return J('ai upstream error', 502);
+    const gd = await gr.json();
+    const parsed = JSON.parse(gd?.candidates?.[0]?.content?.parts?.[0]?.text || '{}');
+    return new Response(JSON.stringify({ status: 'ok', briefing: String(parsed.briefing || '').trim() }), {
       status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
     });
   } catch { return J('ai response invalid', 502); }

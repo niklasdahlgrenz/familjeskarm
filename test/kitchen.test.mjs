@@ -4,6 +4,7 @@ import vm from 'node:vm';
 import {
   classifyAisle, groupShoppingByAisle, collectWeekIngredients,
   buildWeeklyMenu, findFridgeMeals, parseRecipeText, scaleIngredient,
+  extractStepTimers, suggestQuickStaples,
 } from '../src/kitchen/smart.js';
 
 let passed = 0;
@@ -73,12 +74,44 @@ await test('worker extractJsonLdRecipe extracts Recipe schema from HTML cleanly'
     .replace('__SB_URL__', 'https://example.supabase.co')
     .replace('__SB_KEY__', 'anon-key');
   const ctx = { Response, Request, URL, TextDecoder, TextEncoder, Blob, crypto, AbortSignal, console, btoa };
-  vm.runInNewContext(src + '\nthis.extractJsonLdRecipe = extractJsonLdRecipe;', ctx);
+  vm.runInNewContext(src + '\nthis.extractJsonLdRecipe = extractJsonLdRecipe;\nthis.rateLimitOk = rateLimitOk;', ctx);
   const html = `<html><head><script type="application/ld+json">{"@context":"https://schema.org","@type":"Recipe","name":"Krämig laxpasta","recipeIngredient":["400 g pasta","400 g lax"],"recipeInstructions":[{"@type":"HowToStep","text":"Koka pastan."}]}</script></head></html>`;
   const rec = ctx.extractJsonLdRecipe(html);
   assert.equal(rec.title, 'Krämig laxpasta');
   assert.deepEqual([...rec.ingredients], ['400 g pasta', '400 g lax']);
   assert.deepEqual([...rec.steps], ['Koka pastan.']);
+
+  // Rate limiter enforces sliding window per IP + bucket
+  const fakeReq = new Request('https://app.test/api/home/briefing', { headers: { 'CF-Connecting-IP': '203.0.113.10' } });
+  assert.equal(ctx.rateLimitOk(fakeReq, 'test_bucket', 2, 60000), true);
+  assert.equal(ctx.rateLimitOk(fakeReq, 'test_bucket', 2, 60000), true);
+  assert.equal(ctx.rateLimitOk(fakeReq, 'test_bucket', 2, 60000), false);
+});
+
+await test('extractStepTimers parses Swedish & English step durations for 1-tap cooking timers', () => {
+  const t1 = extractStepTimers('Baka laxen i ugnen i 16–18 min och koka riset i 12 minuter.');
+  assert.equal(t1.length, 2);
+  assert.deepEqual(t1[0], { label: '16–18 min', seconds: 1080 });
+  assert.deepEqual(t1[1], { label: '12 min', seconds: 720 });
+
+  const t2 = extractStepTimers('Låt grytan sjuda i 1,5 timme och vila 30 sek.');
+  assert.equal(t2.length, 2);
+  assert.equal(t2[0].seconds, 5400);
+  assert.equal(t2[1].seconds, 30);
+});
+
+await test('suggestQuickStaples prioritizes learned household items and hides items already on open list', () => {
+  const items = [
+    { id: '1', title: 'Mjölk', done: false }, // already on open list -> exclude!
+    { id: '2', title: 'Havredryck', done: true },
+    { id: '3', title: 'Havredryck', done: true },
+    { id: '4', title: ' Blåbär ', done: true },
+  ];
+  const picks = suggestQuickStaples(items, 6);
+  assert.equal(picks[0], 'Havredryck');
+  assert.equal(picks[1], 'Blåbär');
+  assert.ok(!picks.includes('Mjölk'));
+  assert.equal(picks.length, 6);
 });
 
 console.log(`PASS: ${passed} tests`);

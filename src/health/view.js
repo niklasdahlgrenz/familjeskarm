@@ -14,7 +14,7 @@ import {
 import { createHealthStore } from './store.js';
 
 const srcBadge = s => {
-  if (!s || s === 'manual') return '✏️ Manual';
+  if (!s || s === 'manual') return '✏️ Manuell';
   if (s.includes('health_connect') || s.includes('webhook') || s.includes('hc')) return '📱 Health Connect';
   if (s.includes('import') || s.includes('csv')) return '📄 Import';
   return `📱 ${s}`;
@@ -90,24 +90,24 @@ export function mountHealthView(host, appStore, { toast, icon, esc, celebrate, g
       ? Math.min(100, Math.round((sum.latestSleep.sleep_min / Math.max(1, sum.goals.sleep_goal_min)) * 100))
       : 0;
     const sleepQuality = sum.latestSleep?.sleep_min == null ? ''
-      : sum.latestSleep.sleep_min >= sum.goals.sleep_goal_min ? '<span class="hl-chip good">Well rested</span>'
-        : sum.latestSleep.sleep_min >= sum.goals.sleep_goal_min - 45 ? '<span class="hl-chip">On track</span>'
-          : '<span class="hl-chip warn">Short night</span>';
+      : sum.latestSleep.sleep_min >= sum.goals.sleep_goal_min ? '<span class="hl-chip good">Utvilad</span>'
+        : sum.latestSleep.sleep_min >= sum.goals.sleep_goal_min - 45 ? '<span class="hl-chip">I fas</span>'
+          : '<span class="hl-chip warn">Kort natt</span>';
 
     const hrBadge = sum.hrDelta == null ? ''
-      : sum.hrDelta <= -2 ? `<span class="hl-chip good">${sum.hrDelta} bpm vs 30d</span>`
-        : sum.hrDelta >= 4 ? `<span class="hl-chip warn">+${sum.hrDelta} bpm vs 30d</span>`
-          : `<span class="hl-chip">${sum.hrDelta >= 0 ? '+' : ''}${sum.hrDelta} bpm vs 30d</span>`;
+      : sum.hrDelta <= -2 ? `<span class="hl-chip good">${sum.hrDelta} bpm mot 30d</span>`
+        : sum.hrDelta >= 4 ? `<span class="hl-chip warn">+${sum.hrDelta} bpm mot 30d</span>`
+          : `<span class="hl-chip">${sum.hrDelta >= 0 ? '+' : ''}${sum.hrDelta} bpm mot 30d</span>`;
 
     const wtBadge = sum.weightDelta == null ? ''
       : `<span class="hl-chip">${sum.weightDelta > 0 ? '+' : ''}${sum.weightDelta.toFixed(1)} kg (${ui.range}d)</span>`;
 
     const syncConnected = !!profile?.token_hint;
     const syncText = profile?.last_sync_at
-      ? `Android synced · ${relTimeAgo(profile.last_sync_at)}`
+      ? `Synkad med Android · ${relTimeAgo(profile.last_sync_at)}`
       : syncConnected
-        ? `Webhook ready (…${profile.token_hint}) · awaiting first sync`
-        : 'Connect Android Health Connect ↗';
+        ? `Webhook redo (…${profile.token_hint}) · väntar på första synk`
+        : 'Koppla Android Health Connect ↗';
 
     const recIco = recovery.level === 'recovery' ? '🛡️' : recovery.level === 'watch' ? '🌤️' : recovery.level === 'ready' ? '💚' : '✨';
 
@@ -122,14 +122,14 @@ export function mountHealthView(host, appStore, { toast, icon, esc, celebrate, g
     const recent = [...rows].sort((a, b) => b.day.localeCompare(a.day)).slice(0, 14);
 
     return `<div class="hl-head">
-      <div><h2>${esc(meta.label)}’s Daily Pulse</h2></div>
+      <div><h2>Dagens puls · ${esc(meta.label)}</h2></div>
       <button type="button" class="hl-sync-pill ${profile?.last_sync_at ? 'ok' : ''}" data-hl-open-connect="${personKey}">
         <span>${profile?.last_sync_at ? '●' : '○'}</span>
         <span>${esc(syncText)}</span>
       </button>
     </div>
 
-    <section class="hl-recovery ${recovery.level}" aria-label="Recovery and burnout signal">
+    <section class="hl-recovery ${recovery.level}" aria-label="Återhämtning och dagsform">
       <div class="hl-recovery-left">
         <div class="hl-recovery-ico" aria-hidden="true">${recIco}</div>
         <div style="min-width:0">
@@ -147,30 +147,30 @@ export function mountHealthView(host, appStore, { toast, icon, esc, celebrate, g
       <article class="hl-kpi">
         <div class="hl-kpi-top">
           <div>
-            <div class="hl-kpi-lbl" style="color:var(--hl-steps)">👟 Steps today</div>
+            <div class="hl-kpi-lbl" style="color:var(--hl-steps)">👟 Steg idag</div>
             <div class="hl-kpi-val">${fmtSteps(sum.todaySteps)}</div>
           </div>
           ${progressRingSvg(effectiveStepsPct, meta.accent, 64)}
         </div>
         <div class="hl-kpi-sub">
           ${recovery.softenGoalFactor < 1
-            ? `Recovery pace ${fmtSteps(effectiveStepGoal)} (normal ${fmtSteps(sum.goals.steps_goal)})`
-            : `Goal ${fmtSteps(sum.goals.steps_goal)} · 7d avg <strong>${fmtSteps(sum.stepsAvg7)}</strong>`}
-          ${sum.streak >= 2 ? `<div style="margin-top:6px"><span class="hl-chip good">🔥 ${sum.streak}-day goal streak</span></div>` : ''}
+            ? `Återhämtningstempo ${fmtSteps(effectiveStepGoal)} (normalt ${fmtSteps(sum.goals.steps_goal)})`
+            : `Mål ${fmtSteps(sum.goals.steps_goal)} · 7d-snitt <strong>${fmtSteps(sum.stepsAvg7)}</strong>`}
+          ${sum.streak >= 2 ? `<div style="margin-top:6px"><span class="hl-chip good">🔥 ${sum.streak} dagar i rad över målet</span></div>` : ''}
         </div>
       </article>
 
       <article class="hl-kpi">
         <div class="hl-kpi-top">
           <div>
-            <div class="hl-kpi-lbl" style="color:var(--hl-sleep)">🌙 Sleep</div>
+            <div class="hl-kpi-lbl" style="color:var(--hl-sleep)">🌙 Sömn</div>
             <div class="hl-kpi-val">${fmtSleep(sum.latestSleep?.sleep_min)}</div>
           </div>
           ${sleepQuality}
         </div>
         <div class="hl-bar-track"><div class="hl-bar-fill" style="width:${sleepPct}%;background:var(--hl-sleep)"></div></div>
         <div class="hl-kpi-sub">
-          Goal ${fmtSleep(sum.goals.sleep_goal_min)} · 7d avg <strong>${fmtSleep(sum.sleepAvg7)}</strong>
+          Mål ${fmtSleep(sum.goals.sleep_goal_min)} · 7d-snitt <strong>${fmtSleep(sum.sleepAvg7)}</strong>
           ${sum.latestSleep && sum.latestSleep.day !== sum.today ? ` · ${fmtShortDay(sum.latestSleep.day)}` : ''}
         </div>
       </article>
@@ -178,13 +178,13 @@ export function mountHealthView(host, appStore, { toast, icon, esc, celebrate, g
       <article class="hl-kpi">
         <div class="hl-kpi-top">
           <div>
-            <div class="hl-kpi-lbl" style="color:var(--hl-hr)">❤️ Resting HR</div>
+            <div class="hl-kpi-lbl" style="color:var(--hl-hr)">❤️ Vilopuls</div>
             <div class="hl-kpi-val">${sum.latestHr?.resting_hr != null ? `${sum.latestHr.resting_hr} <span style="font-size:15px;font-weight:650;color:var(--mut)">bpm</span>` : '—'}</div>
           </div>
           ${hrBadge}
         </div>
         <div class="hl-kpi-sub">
-          7d avg <strong>${sum.hrAvg7 != null ? `${sum.hrAvg7} bpm` : '—'}</strong>
+          7d-snitt <strong>${sum.hrAvg7 != null ? `${sum.hrAvg7} bpm` : '—'}</strong>
           ${sum.latestHr && sum.latestHr.day !== sum.today ? ` · ${fmtShortDay(sum.latestHr.day)}` : ''}
         </div>
       </article>
@@ -192,13 +192,13 @@ export function mountHealthView(host, appStore, { toast, icon, esc, celebrate, g
       <article class="hl-kpi">
         <div class="hl-kpi-top">
           <div>
-            <div class="hl-kpi-lbl" style="color:var(--hl-weight)">⚖️ Weight</div>
+            <div class="hl-kpi-lbl" style="color:var(--hl-weight)">⚖️ Vikt</div>
             <div class="hl-kpi-val">${sum.latestWeight?.weight_kg != null ? `${Number(sum.latestWeight.weight_kg).toFixed(1)} <span style="font-size:15px;font-weight:650;color:var(--mut)">kg</span>` : '—'}</div>
           </div>
           ${wtBadge}
         </div>
         <div class="hl-kpi-sub">
-          ${sum.goals.weight_goal_kg != null ? `Goal <strong>${Number(sum.goals.weight_goal_kg).toFixed(1)} kg</strong>` : 'No target set'}
+          ${sum.goals.weight_goal_kg != null ? `Mål <strong>${Number(sum.goals.weight_goal_kg).toFixed(1)} kg</strong>` : 'Inget målvärde satt'}
           ${sum.latestWeight ? ` · ${fmtShortDay(sum.latestWeight.day)}` : ''}
         </div>
       </article>
@@ -207,54 +207,54 @@ export function mountHealthView(host, appStore, { toast, icon, esc, celebrate, g
     <section class="hl-card">
       <div class="hl-card-h">
         <div>
-          <h3>🧪 2-Week Habit Experiments</h3>
-          <div class="hl-kpi-sub">Test one small habit for 14 days and compare your real sleep &amp; resting HR on Yes vs No days</div>
+          <h3>🧪 2-veckorsexperiment</h3>
+          <div class="hl-kpi-sub">Testa en liten vana i 14 dagar och jämför din faktiska sömn &amp; vilopuls på Ja- respektive Nej-dagar</div>
         </div>
-        <button type="button" class="hl-btn sm hl-pri" data-hl-open-exp="${personKey}">+ New 14-day test</button>
+        <button type="button" class="hl-btn sm hl-pri" data-hl-open-exp="${personKey}">+ Nytt 14-dagarstest</button>
       </div>
 
       ${activeExp && activeEval ? `<div class="hl-exp-card">
         <div class="hl-exp-top">
           <div>
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-              <span class="hl-chip good">Day ${activeEval.dayNumber} of ${activeEval.duration}</span>
+              <span class="hl-chip good">Dag ${activeEval.dayNumber} av ${activeEval.duration}</span>
               <strong style="font-size:16px">${esc(activeExp.title)}</strong>
             </div>
             ${activeExp.hypothesis ? `<div class="hl-kpi-sub" style="margin-top:3px">${esc(activeExp.hypothesis)}</div>` : ''}
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap">
-            <button type="button" class="hl-btn sm ${activeEval.todayChecked === 'yes' ? 'hl-pri' : ''}" data-hl-exp-check="${esc(activeExp.id)}:${sum.today}:yes">✓ Yes today</button>
-            <button type="button" class="hl-btn sm ${activeEval.todayChecked === 'no' ? 'hl-dng' : ''}" data-hl-exp-check="${esc(activeExp.id)}:${sum.today}:no">✕ No today</button>
-            ${activeEval.isFinished ? `<button type="button" class="hl-btn sm" data-hl-exp-done="${esc(activeExp.id)}">Finish</button>` : ''}
-            <button type="button" class="hl-btn sm hl-dng" data-hl-exp-del="${esc(activeExp.id)}" aria-label="Delete experiment">✕</button>
+            <button type="button" class="hl-btn sm ${activeEval.todayChecked === 'yes' ? 'hl-pri' : ''}" data-hl-exp-check="${esc(activeExp.id)}:${sum.today}:yes">✓ Ja idag</button>
+            <button type="button" class="hl-btn sm ${activeEval.todayChecked === 'no' ? 'hl-dng' : ''}" data-hl-exp-check="${esc(activeExp.id)}:${sum.today}:no">✕ Nej idag</button>
+            ${activeEval.isFinished ? `<button type="button" class="hl-btn sm" data-hl-exp-done="${esc(activeExp.id)}">Slutför</button>` : ''}
+            <button type="button" class="hl-btn sm hl-dng" data-hl-exp-del="${esc(activeExp.id)}" aria-label="Ta bort experiment">✕</button>
           </div>
         </div>
 
-        <div class="hl-exp-dots" role="group" aria-label="14-day check-ins (click any past day to toggle)">
+        <div class="hl-exp-dots" role="group" aria-label="14-dagars avstämning (tryck på en dag för att ändra)">
           ${activeEval.days.map(d => `<button type="button" class="hl-exp-dot ${d.state} ${d.day === sum.today ? 'today' : ''}"
             ${d.state === 'future' ? 'disabled' : `data-hl-exp-cycle="${esc(activeExp.id)}:${d.day}:${d.state}"`}
-            title="${esc(fmtShortDay(d.day))} (${d.state})">${d.state === 'yes' ? '✓' : d.state === 'no' ? '✕' : d.index}</button>`).join('')}
+            title="${esc(fmtShortDay(d.day))} (${d.state === 'yes' ? 'Ja' : d.state === 'no' ? 'Nej' : 'Ej loggad'})">${d.state === 'yes' ? '✓' : d.state === 'no' ? '✕' : d.index}</button>`).join('')}
         </div>
 
         <div class="hl-exp-impact">
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
             <span class="hl-chip ${activeEval.verdictTone === 'good' ? 'good' : ''}">${esc(activeEval.verdict)}</span>
-            <span class="hl-kpi-sub">${activeEval.yesCount} Yes · ${activeEval.noCount} No</span>
+            <span class="hl-kpi-sub">${activeEval.yesCount} Ja · ${activeEval.noCount} Nej</span>
           </div>
           <div style="display:flex;gap:7px;flex-wrap:wrap">
-            ${activeEval.sleepDelta != null ? `<span class="hl-chip ${activeEval.sleepDelta >= 10 ? 'good' : ''}">🌙 ${activeEval.sleepDelta >= 0 ? '+' : ''}${activeEval.sleepDelta} min sleep</span>` : ''}
-            ${activeEval.hrDelta != null ? `<span class="hl-chip ${activeEval.hrDelta <= -1 ? 'good' : ''}">❤️ ${activeEval.hrDelta > 0 ? '+' : ''}${activeEval.hrDelta} bpm HR</span>` : ''}
-            ${activeEval.stepsDelta != null ? `<span class="hl-chip ${activeEval.stepsDelta >= 500 ? 'good' : ''}">👟 ${activeEval.stepsDelta >= 0 ? '+' : ''}${fmtSteps(activeEval.stepsDelta)} steps</span>` : ''}
+            ${activeEval.sleepDelta != null ? `<span class="hl-chip ${activeEval.sleepDelta >= 10 ? 'good' : ''}">🌙 ${activeEval.sleepDelta >= 0 ? '+' : ''}${activeEval.sleepDelta} min sömn</span>` : ''}
+            ${activeEval.hrDelta != null ? `<span class="hl-chip ${activeEval.hrDelta <= -1 ? 'good' : ''}">❤️ ${activeEval.hrDelta > 0 ? '+' : ''}${activeEval.hrDelta} bpm vilopuls</span>` : ''}
+            ${activeEval.stepsDelta != null ? `<span class="hl-chip ${activeEval.stepsDelta >= 500 ? 'good' : ''}">👟 ${activeEval.stepsDelta >= 0 ? '+' : ''}${fmtSteps(activeEval.stepsDelta)} steg</span>` : ''}
           </div>
         </div>
       </div>` : `<div class="hl-chart-empty">
-        No active 2-week experiment for ${esc(meta.label)} yet. Pick a habit like <strong>“No caffeine after 14:00”</strong> and let your data prove if it actually helps!
+        Inget aktivt 2-veckorsexperiment för ${esc(meta.label)} just nu. Välj t.ex. <strong>”Inget koffein efter kl 14:00”</strong> och låt siffrorna visa vad som faktiskt gör skillnad!
       </div>`}
 
       ${pastExps.length ? `<div style="margin-top:12px;display:flex;flex-wrap:wrap;gap:8px">
         ${pastExps.map(pe => {
           const ev = evaluateExperiment(pe, rows, sum.today);
-          return `<span class="hl-chip">${esc(pe.title)} · ${ev.sleepDelta != null ? `${ev.sleepDelta >= 0 ? '+' : ''}${ev.sleepDelta}m sleep` : `${ev.yesCount}/${ev.duration} days`}</span>`;
+          return `<span class="hl-chip">${esc(pe.title)} · ${ev.sleepDelta != null ? `${ev.sleepDelta >= 0 ? '+' : ''}${ev.sleepDelta}m sömn` : `${ev.yesCount}/${ev.duration} dagar`}</span>`;
         }).join('')}
       </div>` : ''}
     </section>
@@ -263,23 +263,23 @@ export function mountHealthView(host, appStore, { toast, icon, esc, celebrate, g
       <div class="hl-card-h">
         <div>
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-            <h3>🍽️ Health-Aware Matsedel</h3>
+            <h3>🍽️ Middagsförslag för din dagsform</h3>
             <span class="hl-chip good">${esc(mealRec.modeTitle)}</span>
             ${mealRec.fromAi ? '<span class="hl-chip">✨ Gemini AI</span>' : ''}
           </div>
           <div class="hl-kpi-sub" style="margin-top:3px">${esc(mealRec.modeReason)}</div>
         </div>
-        <button type="button" class="hl-btn sm" data-hl-ai-refresh="${personKey}" ${ui.aiBusy ? 'disabled' : ''}>${ui.aiBusy ? 'Thinking…' : '✨ Fresh AI ideas'}</button>
+        <button type="button" class="hl-btn sm" data-hl-ai-refresh="${personKey}" ${ui.aiBusy ? 'disabled' : ''}>${ui.aiBusy ? 'Tänker…' : '✨ Nya AI-förslag'}</button>
       </div>
-      ${ui.aiUnconfigured ? `<div class="hl-kpi-sub" style="margin-bottom:10px;padding:8px 12px;border-radius:11px;background:var(--hl-soft)">Using built-in smart Nordic meal matching (works offline!). To unlock live Gemini AI Chef ideas too, add a <code>GEMINI_API_KEY</code> secret to your Cloudflare Worker <code>familjeskarm</code>.</div>` : ''}
+      ${ui.aiUnconfigured ? `<div class="hl-kpi-sub" style="margin-bottom:10px;padding:8px 12px;border-radius:11px;background:var(--hl-soft)">Använder inbyggd smart måltidsmatchning (fungerar även offline). För live Gemini AI-förslag krävs inloggning + <code>GEMINI_API_KEY</code> på Workern.</div>` : ''}
       <div class="hl-meals">
         ${mealRec.meals.map((meal, idx) => `<article class="hl-meal">
           <div style="display:flex;gap:5px;flex-wrap:wrap">${(meal.tags || []).map(tg => `<span class="hl-chip ${meal.fromLibrary ? 'good' : ''}">${esc(tg)}</span>`).join('')}</div>
           <h4>${esc(meal.title)}</h4>
           <div class="hl-kpi-sub">${esc(meal.why)}</div>
           <div class="hl-meal-acts">
-            <button type="button" class="hl-btn sm hl-pri" data-hl-plan-meal="${personKey}:${idx}">+ Add to Matsedel</button>
-            ${meal.ingredients?.length ? `<button type="button" class="hl-btn sm" data-hl-shop-meal="${personKey}:${idx}">🛒 + Ingredients</button>` : ''}
+            <button type="button" class="hl-btn sm hl-pri" data-hl-plan-meal="${personKey}:${idx}">+ Till Matsedel</button>
+            ${meal.ingredients?.length ? `<button type="button" class="hl-btn sm" data-hl-shop-meal="${personKey}:${idx}">🛒 + Ingredienser</button>` : ''}
           </div>
         </article>`).join('')}
       </div>
@@ -288,15 +288,15 @@ export function mountHealthView(host, appStore, { toast, icon, esc, celebrate, g
     <section class="hl-grid2">
       <article class="hl-card">
         <div class="hl-card-h">
-          <div><h3>Steps</h3><div class="hl-kpi-sub">Dashed line = ${fmtSteps(sum.goals.steps_goal)} goal</div></div>
+          <div><h3>Steg</h3><div class="hl-kpi-sub">Streckad linje = mål (${fmtSteps(sum.goals.steps_goal)})</div></div>
           <span class="hl-chip">${ui.range}d</span>
         </div>
-        ${barChartSvg(sum.series, 'steps', { color: meta.accent, goal: sum.goals.steps_goal, fmt: v => `${fmtSteps(v)} steps` })}
+        ${barChartSvg(sum.series, 'steps', { color: meta.accent, goal: sum.goals.steps_goal, fmt: v => `${fmtSteps(v)} steg` })}
       </article>
 
       <article class="hl-card">
         <div class="hl-card-h">
-          <div><h3>Sleep duration</h3><div class="hl-kpi-sub">Dashed line = ${fmtSleep(sum.goals.sleep_goal_min)} goal</div></div>
+          <div><h3>Sömnlängd</h3><div class="hl-kpi-sub">Streckad linje = mål (${fmtSleep(sum.goals.sleep_goal_min)})</div></div>
           <span class="hl-chip">${ui.range}d</span>
         </div>
         ${barChartSvg(sum.series, 'sleep_min', { color: '#8b5cf6', goal: sum.goals.sleep_goal_min, fmt: fmtSleep })}
@@ -304,15 +304,15 @@ export function mountHealthView(host, appStore, { toast, icon, esc, celebrate, g
 
       <article class="hl-card">
         <div class="hl-card-h">
-          <div><h3>Resting heart rate</h3><div class="hl-kpi-sub">Lower trend generally signals good recovery</div></div>
-          <span class="hl-chip">${sum.hrAvg7 != null ? `7d avg ${sum.hrAvg7} bpm` : `${ui.range}d`}</span>
+          <div><h3>Vilopuls</h3><div class="hl-kpi-sub">Lägre och jämn trend tyder på god återhämtning</div></div>
+          <span class="hl-chip">${sum.hrAvg7 != null ? `7d-snitt ${sum.hrAvg7} bpm` : `${ui.range}d`}</span>
         </div>
         ${lineChartSvg(sum.series, 'resting_hr', { color: '#f43f5e', fmt: v => `${v} bpm`, uid: `hr-${personKey}` })}
       </article>
 
       <article class="hl-card">
         <div class="hl-card-h">
-          <div><h3>Weight trend</h3><div class="hl-kpi-sub">${sum.goals.weight_goal_kg != null ? `Dashed line = ${Number(sum.goals.weight_goal_kg).toFixed(1)} kg target` : 'Log a few days to see your gentle trend'}</div></div>
+          <div><h3>Vikttrend</h3><div class="hl-kpi-sub">${sum.goals.weight_goal_kg != null ? `Streckad linje = målvikt (${Number(sum.goals.weight_goal_kg).toFixed(1)} kg)` : 'Logga några dagar för att följa trenden i lugn takt'}</div></div>
           <span class="hl-chip">${ui.range}d</span>
         </div>
         ${lineChartSvg(sum.series, 'weight_kg', { color: '#0ea5e9', goal: sum.goals.weight_goal_kg, fmt: fmtWeight, uid: `wt-${personKey}` })}
@@ -321,11 +321,11 @@ export function mountHealthView(host, appStore, { toast, icon, esc, celebrate, g
 
     <section class="hl-card">
       <div class="hl-card-h">
-        <div><h3>Recent days</h3><div class="hl-kpi-sub">Newest first — tap any day to edit or fill in a missing metric</div></div>
-        <button type="button" class="hl-btn sm" data-hl-log="${personKey}:${sum.today}">+ Log day</button>
+        <div><h3>Senaste dagarna</h3><div class="hl-kpi-sub">Nyast överst — tryck på valfri rad för att ändra eller komplettera</div></div>
+        <button type="button" class="hl-btn sm" data-hl-log="${personKey}:${sum.today}">+ Logga dag</button>
       </div>
       ${recent.length ? `<div class="hl-table-wrap"><table class="hl-table">
-        <thead><tr><th>Day</th><th>Steps</th><th>Sleep</th><th>Resting HR</th><th>Weight</th><th>Source</th><th></th></tr></thead>
+        <thead><tr><th>Dag</th><th>Steg</th><th>Sömn</th><th>Vilopuls</th><th>Vikt</th><th>Källa</th><th></th></tr></thead>
         <tbody>
           ${recent.map(r => `<tr>
             <td><strong>${esc(fmtShortDay(r.day))}</strong>${r.note ? `<div class="hl-kpi-sub">${esc(r.note)}</div>` : ''}</td>
@@ -334,10 +334,10 @@ export function mountHealthView(host, appStore, { toast, icon, esc, celebrate, g
             <td>${r.resting_hr != null ? `${r.resting_hr} bpm` : '—'}</td>
             <td>${fmtWeight(r.weight_kg)}</td>
             <td><span class="hl-chip">${esc(srcBadge(r.source))}</span></td>
-            <td style="text-align:right"><button type="button" class="hl-btn sm" data-hl-log="${personKey}:${esc(r.day)}">Edit</button></td>
+            <td style="text-align:right"><button type="button" class="hl-btn sm" data-hl-log="${personKey}:${esc(r.day)}">Ändra</button></td>
           </tr>`).join('')}
         </tbody>
-      </table></div>` : `<div class="hl-chart-empty">No entries for ${esc(meta.label)} yet. Click <strong>+ Log today</strong> or <strong>📱 Connect Android</strong> above to start syncing!</div>`}
+      </table></div>` : `<div class="hl-chart-empty">Inga sparade dagar för ${esc(meta.label)} än. Tryck på <strong>+ Logga idag</strong> eller <strong>📱 Koppla Android</strong> ovan!</div>`}
     </section>`;
   }
 
@@ -364,34 +364,34 @@ export function mountHealthView(host, appStore, { toast, icon, esc, celebrate, g
             <span class="hl-chip ${rec.level === 'ready' ? 'good' : rec.level === 'recovery' || rec.level === 'watch' ? 'warn' : ''}">${esc(rec.badge)}</span>
           </div>
           <div style="display:flex;gap:8px;align-items:center">
-            <button type="button" class="hl-btn sm" data-hl-who="${key}">Open trends ↗</button>
-            <button type="button" class="hl-btn sm hl-pri" data-hl-log="${key}:${sum.today}">+ Log</button>
+            <button type="button" class="hl-btn sm" data-hl-who="${key}">Öppna trender ↗</button>
+            <button type="button" class="hl-btn sm hl-pri" data-hl-log="${key}:${sum.today}">+ Logga</button>
           </div>
         </div>
         <div style="display:flex;align-items:center;gap:16px">
           ${progressRingSvg(sum.stepsPct, m.accent, 74)}
           <div>
-            <div class="hl-kpi-lbl">Steps today</div>
+            <div class="hl-kpi-lbl">Steg idag</div>
             <div style="font-size:28px;font-weight:850;letter-spacing:-.025em;font-variant-numeric:tabular-nums">${fmtSteps(sum.todaySteps)}</div>
-            <div class="hl-kpi-sub">Goal ${fmtSteps(sum.goals.steps_goal)} · 7d avg ${fmtSteps(sum.stepsAvg7)}</div>
+            <div class="hl-kpi-sub">Mål ${fmtSteps(sum.goals.steps_goal)} · 7d-snitt ${fmtSteps(sum.stepsAvg7)}</div>
           </div>
         </div>
         <div class="hl-mini-grid">
-          <div class="hl-mini"><small>🌙 Sleep</small><b>${fmtSleep(sum.latestSleep?.sleep_min)}</b><span class="hl-kpi-sub">7d avg ${fmtSleep(sum.sleepAvg7)}</span></div>
-          <div class="hl-mini"><small>❤️ Resting HR</small><b>${sum.latestHr?.resting_hr != null ? `${sum.latestHr.resting_hr} bpm` : '—'}</b><span class="hl-kpi-sub">7d avg ${sum.hrAvg7 != null ? `${sum.hrAvg7} bpm` : '—'}</span></div>
-          <div class="hl-mini"><small>⚖️ Weight</small><b>${fmtWeight(sum.latestWeight?.weight_kg)}</b><span class="hl-kpi-sub">${sum.weightDelta != null ? `${sum.weightDelta > 0 ? '+' : ''}${sum.weightDelta} kg (${ui.range}d)` : 'Latest'}</span></div>
-          <div class="hl-mini"><small>🧪 Active test</small><b style="font-size:13.5px;margin-top:6px;line-height:1.25">${exp ? esc(exp.title) : 'None yet'}</b><span class="hl-kpi-sub">${prof?.last_sync_at ? `Synced ${relTimeAgo(prof.last_sync_at)}` : 'Ready to sync'}</span></div>
+          <div class="hl-mini"><small>🌙 Sömn</small><b>${fmtSleep(sum.latestSleep?.sleep_min)}</b><span class="hl-kpi-sub">7d-snitt ${fmtSleep(sum.sleepAvg7)}</span></div>
+          <div class="hl-mini"><small>❤️ Vilopuls</small><b>${sum.latestHr?.resting_hr != null ? `${sum.latestHr.resting_hr} bpm` : '—'}</b><span class="hl-kpi-sub">7d-snitt ${sum.hrAvg7 != null ? `${sum.hrAvg7} bpm` : '—'}</span></div>
+          <div class="hl-mini"><small>⚖️ Vikt</small><b>${fmtWeight(sum.latestWeight?.weight_kg)}</b><span class="hl-kpi-sub">${sum.weightDelta != null ? `${sum.weightDelta > 0 ? '+' : ''}${sum.weightDelta} kg (${ui.range}d)` : 'Senaste'}</span></div>
+          <div class="hl-mini"><small>🧪 Aktivt test</small><b style="font-size:13.5px;margin-top:6px;line-height:1.25">${exp ? esc(exp.title) : 'Inget aktivt'}</b><span class="hl-kpi-sub">${prof?.last_sync_at ? `Synkad ${relTimeAgo(prof.last_sync_at)}` : 'Redo att synka'}</span></div>
         </div>
       </article>`;
     };
 
     return `<section class="hl-together-hero">
       <div>
-        <div class="hl-kpi-lbl" style="color:var(--hl-accent)">HOUSEHOLD PULSE · LAST 7 DAYS</div>
-        <h2 style="margin:4px 0 4px;font-size:clamp(24px,3vw,32px);font-weight:850;letter-spacing:-.025em">${fmtSteps(combinedWeek)} steps together</h2>
-        <div class="hl-kpi-sub">Roughly <strong>${approxKm} km</strong> walked by Hubby &amp; Wifey over the past 7 days.</div>
+        <div class="hl-kpi-lbl" style="color:var(--hl-accent)">HUSHÅLLETS PULS · SENASTE 7 DAGARNA</div>
+        <h2 style="margin:4px 0 4px;font-size:clamp(24px,3vw,32px);font-weight:850;letter-spacing:-.025em">${fmtSteps(combinedWeek)} steg tillsammans</h2>
+        <div class="hl-kpi-sub">Motsvarar ungefär <strong>${approxKm.replace('.', ',')} km</strong> promenerat tillsammans senaste veckan.</div>
       </div>
-      <button type="button" class="hl-btn hl-pri" data-hl-open-connect="niklas">📱 Connect Android Phones</button>
+      <button type="button" class="hl-btn hl-pri" data-hl-open-connect="niklas">📱 Koppla Android-mobiler</button>
     </section>
 
     <section class="hl-grid2">
@@ -408,24 +408,24 @@ export function mountHealthView(host, appStore, { toast, icon, esc, celebrate, g
     if (m.kind === 'experiment') {
       const person = m.person || 'niklas';
       return `<div class="hl-modal-bg" data-hl-modal-bg>
-        <div class="hl-modal" role="dialog" aria-modal="true" aria-label="Start a 2-week habit experiment">
+        <div class="hl-modal" role="dialog" aria-modal="true" aria-label="Starta ett 2-veckorsexperiment">
           <div class="hl-card-h">
-            <div><h3>Start a 2-Week Experiment — ${esc(PEOPLE[person].label)}</h3><div class="hl-kpi-sub">Pick a proven preset or write your own 14-day self-test</div></div>
-            <button type="button" class="hl-btn sm" data-hl-act="closeModal">Cancel</button>
+            <div><h3>Starta 2-veckorsexperiment — ${esc(PEOPLE[person].label)}</h3><div class="hl-kpi-sub">Välj ett färdigt förslag eller skriv ett eget 14-dagarstest</div></div>
+            <button type="button" class="hl-btn sm" data-hl-act="closeModal">Avbryt</button>
           </div>
           <div class="hl-presets" style="margin-bottom:14px">
             ${EXPERIMENT_PRESETS.map((pr, i) => `<button type="button" class="hl-preset" data-hl-preset="${i}">${esc(pr.title)}</button>`).join('')}
           </div>
           <form data-hl-form="startExperiment" data-person="${person}" style="display:flex;flex-direction:column;gap:12px">
-            <div class="hl-fld"><label>Habit to test</label><input class="hl-in" name="title" placeholder="e.g. No caffeine after 14:00" maxlength="120" required></div>
-            <div class="hl-fld"><label>What do you hope improves? (optional)</label><input class="hl-in" name="hypothesis" placeholder="Better sleep & lower resting HR overnight" maxlength="180"></div>
+            <div class="hl-fld"><label>Vana att testa</label><input class="hl-in" name="title" placeholder="T.ex. Inget koffein efter kl 14:00" maxlength="120" required></div>
+            <div class="hl-fld"><label>Vad hoppas du ska förbättras? (valfritt)</label><input class="hl-in" name="hypothesis" placeholder="Bättre sömn och lägre vilopuls under natten" maxlength="180"></div>
             <div class="hl-form-grid">
-              <div class="hl-fld"><label>Start date</label><input class="hl-in" type="date" name="start_date" value="${stockholmToday()}" required></div>
-              <div class="hl-fld"><label>Length (days)</label><input class="hl-in" type="number" name="duration_days" min="7" max="30" value="14" required></div>
+              <div class="hl-fld"><label>Startdatum</label><input class="hl-in" type="date" name="start_date" value="${stockholmToday()}" required></div>
+              <div class="hl-fld"><label>Längd (dagar)</label><input class="hl-in" type="number" name="duration_days" min="7" max="30" value="14" required></div>
             </div>
             <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:6px">
-              <button type="button" class="hl-btn" data-hl-act="closeModal">Cancel</button>
-              <button type="submit" class="hl-btn hl-pri">Start 14-day experiment 🧪</button>
+              <button type="button" class="hl-btn" data-hl-act="closeModal">Avbryt</button>
+              <button type="submit" class="hl-btn hl-pri">Starta 14-dagarstest 🧪</button>
             </div>
           </form>
         </div>
@@ -435,16 +435,16 @@ export function mountHealthView(host, appStore, { toast, icon, esc, celebrate, g
     if (m.kind === 'askShop') {
       const meal = m.meal;
       return `<div class="hl-modal-bg" data-hl-modal-bg>
-        <div class="hl-modal" role="dialog" aria-modal="true" aria-label="Add ingredients to Inköp">
+        <div class="hl-modal" role="dialog" aria-modal="true" aria-label="Lägg till ingredienser i Inköp">
           <div class="hl-card-h">
-            <div><h3>🛒 Add ingredients to Inköp?</h3><div class="hl-kpi-sub">${esc(meal.title)} is now on Matsedel (${esc(fmtShortDay(m.day))}).</div></div>
-            <button type="button" class="hl-btn sm" data-hl-act="closeModal">Skip</button>
+            <div><h3>🛒 Lägga till ingredienser i Inköp?</h3><div class="hl-kpi-sub">${esc(meal.title)} ligger nu på Matsedel (${esc(fmtShortDay(m.day))}).</div></div>
+            <button type="button" class="hl-btn sm" data-hl-act="closeModal">Hoppa över</button>
           </div>
-          <div class="hl-kpi-sub" style="margin-bottom:14px">Would you also like to add its ${meal.ingredients.length} ingredients to your shopping list?</div>
+          <div class="hl-kpi-sub" style="margin-bottom:14px">Vill du även lägga till receptets ${meal.ingredients.length} ingredienser på inköpslistan?</div>
           <div style="padding:10px 14px;border-radius:13px;background:var(--bg);border:1px solid var(--line);font-size:13px;margin-bottom:16px">${esc(meal.ingredients.join(' · '))}</div>
           <div style="display:flex;justify-content:flex-end;gap:8px">
-            <button type="button" class="hl-btn" data-hl-act="closeModal">No, Matsedel only</button>
-            <button type="button" class="hl-btn hl-pri" data-hl-confirm-shop>🛒 Yes, add to Inköp</button>
+            <button type="button" class="hl-btn" data-hl-act="closeModal">Nej, bara matsedeln</button>
+            <button type="button" class="hl-btn hl-pri" data-hl-confirm-shop>🛒 Ja, lägg till i Inköp</button>
           </div>
         </div>
       </div>`;
@@ -458,23 +458,23 @@ export function mountHealthView(host, appStore, { toast, icon, esc, celebrate, g
       const recMap = new Map((getRecipes?.() || []).map(r => [r.id, r.title]));
 
       return `<div class="hl-modal-bg" data-hl-modal-bg>
-        <div class="hl-modal" role="dialog" aria-modal="true" aria-label="Add meal to Matsedel">
+        <div class="hl-modal" role="dialog" aria-modal="true" aria-label="Planera på Matsedel">
           <div class="hl-card-h">
-            <div><h3>Add to Matsedel</h3><div class="hl-kpi-sub">${esc(meal.title)}</div></div>
-            <button type="button" class="hl-btn sm" data-hl-act="closeModal">Cancel</button>
+            <div><h3>Lägg på Matsedel</h3><div class="hl-kpi-sub">${esc(meal.title)}</div></div>
+            <button type="button" class="hl-btn sm" data-hl-act="closeModal">Avbryt</button>
           </div>
-          <div class="hl-kpi-sub" style="margin-bottom:12px">Pick which evening to schedule this dinner. ${meal.fromLibrary ? '' : 'It will also be saved in your Recept library!'}</div>
+          <div class="hl-kpi-sub" style="margin-bottom:12px">Välj vilken kväll ni vill äta rätten.${meal.fromLibrary ? '' : ' Receptet sparas även i er receptbok!'}</div>
           <div class="hl-day-picks">
             ${days.map(d => {
               const curTitle = planned.has(d) ? recMap.get(planned.get(d)) : '';
               return `<button type="button" class="hl-btn" style="height:auto;padding:10px 12px;border-radius:14px;flex-direction:column;align-items:flex-start;gap:2px" data-hl-pick-meal-day="${d}">
                 <strong>${esc(fmtShortDay(d))}</strong>
-                <span class="hl-kpi-sub" style="font-size:11px;white-space:normal;text-align:left">${curTitle ? `Replaces: ${esc(curTitle)}` : 'Open evening'}</span>
+                <span class="hl-kpi-sub" style="font-size:11px;white-space:normal;text-align:left">${curTitle ? `Ersätter: ${esc(curTitle)}` : 'Ledig kväll'}</span>
               </button>`;
             }).join('')}
           </div>
           ${meal.ingredients?.length ? `<div style="margin-top:16px;padding-top:12px;border-top:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
-            <span class="hl-kpi-sub">Ingredients: ${esc(meal.ingredients.join(', '))}</span>
+            <span class="hl-kpi-sub">Ingredienser: ${esc(meal.ingredients.join(', '))}</span>
           </div>` : ''}
         </div>
       </div>`;
@@ -488,10 +488,10 @@ export function mountHealthView(host, appStore, { toast, icon, esc, celebrate, g
       const sleepM = existing?.sleep_min != null ? existing.sleep_min % 60 : '';
 
       return `<div class="hl-modal-bg" data-hl-modal-bg>
-        <div class="hl-modal" role="dialog" aria-modal="true" aria-label="Log daily health">
+        <div class="hl-modal" role="dialog" aria-modal="true" aria-label="Logga dagens hälsa">
           <div class="hl-card-h">
-            <div><h3>Log Daily Pulse — ${esc(PEOPLE[person].label)}</h3><div class="hl-kpi-sub">Fill in whichever metrics you want; empty fields stay blank</div></div>
-            <button type="button" class="hl-btn sm" data-hl-act="closeModal">Cancel</button>
+            <div><h3>Logga dagens puls — ${esc(PEOPLE[person].label)}</h3><div class="hl-kpi-sub">Fyll i de värden du vill; tomma fält lämnas orörda</div></div>
+            <button type="button" class="hl-btn sm" data-hl-act="closeModal">Avbryt</button>
           </div>
           <form data-hl-form="logDay" style="display:flex;flex-direction:column;gap:13px">
             <div class="hl-form-grid">
@@ -501,29 +501,29 @@ export function mountHealthView(host, appStore, { toast, icon, esc, celebrate, g
                   <option value="sambo" ${person === 'sambo' ? 'selected' : ''}>Wifey</option>
                 </select>
               </div>
-              <div class="hl-fld"><label>Day</label>
+              <div class="hl-fld"><label>Dag</label>
                 <input class="hl-in" type="date" name="day" value="${esc(day)}" max="${stockholmToday()}" required>
               </div>
             </div>
             <div class="hl-form-grid">
-              <div class="hl-fld"><label>👟 Steps</label><input class="hl-in" type="number" name="steps" min="0" max="250000" step="1" placeholder="e.g. 8500" value="${existing?.steps ?? ''}"></div>
-              <div class="hl-fld"><label>❤️ Resting HR (bpm)</label><input class="hl-in" type="number" name="resting_hr" min="25" max="220" step="1" placeholder="e.g. 58" value="${existing?.resting_hr ?? ''}"></div>
+              <div class="hl-fld"><label>👟 Steg</label><input class="hl-in" type="number" name="steps" min="0" max="250000" step="1" placeholder="T.ex. 8500" value="${existing?.steps ?? ''}"></div>
+              <div class="hl-fld"><label>❤️ Vilopuls (bpm)</label><input class="hl-in" type="number" name="resting_hr" min="25" max="220" step="1" placeholder="T.ex. 58" value="${existing?.resting_hr ?? ''}"></div>
             </div>
             <div class="hl-form-grid">
-              <div class="hl-fld"><label>🌙 Sleep (hours &amp; minutes)</label>
+              <div class="hl-fld"><label>🌙 Sömn (timmar &amp; minuter)</label>
                 <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
-                  <input class="hl-in" type="number" name="sleep_h" min="0" max="23" placeholder="Hours (e.g. 7)" value="${sleepH}">
-                  <input class="hl-in" type="number" name="sleep_m" min="0" max="59" placeholder="Min (e.g. 30)" value="${sleepM}">
+                  <input class="hl-in" type="number" name="sleep_h" min="0" max="23" placeholder="Tim (t.ex. 7)" value="${sleepH}">
+                  <input class="hl-in" type="number" name="sleep_m" min="0" max="59" placeholder="Min (t.ex. 30)" value="${sleepM}">
                 </div>
               </div>
-              <div class="hl-fld"><label>⚖️ Weight (kg)</label><input class="hl-in" type="number" name="weight_kg" min="20" max="350" step="0.1" placeholder="e.g. 78.5" value="${existing?.weight_kg ?? ''}"></div>
+              <div class="hl-fld"><label>⚖️ Vikt (kg)</label><input class="hl-in" type="number" name="weight_kg" min="20" max="350" step="0.1" placeholder="T.ex. 78,5" value="${existing?.weight_kg ?? ''}"></div>
             </div>
-            <div class="hl-fld"><label>Short note (optional)</label><input class="hl-in" name="note" maxlength="140" placeholder="Morning run, late bedtime, feeling great…" value="${esc(existing?.note || '')}"></div>
+            <div class="hl-fld"><label>Kort notering (valfritt)</label><input class="hl-in" name="note" maxlength="140" placeholder="Morgonpromenad, sen kväll, pigg…" value="${esc(existing?.note || '')}"></div>
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:6px">
-              ${existing ? `<button type="button" class="hl-btn sm hl-dng" data-hl-del-day="${person}:${esc(day)}">Delete day</button>` : '<span></span>'}
+              ${existing ? `<button type="button" class="hl-btn sm hl-dng" data-hl-del-day="${person}:${esc(day)}">Ta bort dag</button>` : '<span></span>'}
               <div style="display:flex;gap:8px">
-                <button type="button" class="hl-btn" data-hl-act="closeModal">Cancel</button>
-                <button type="submit" class="hl-btn hl-pri">Save daily pulse ✓</button>
+                <button type="button" class="hl-btn" data-hl-act="closeModal">Avbryt</button>
+                <button type="submit" class="hl-btn hl-pri">Spara dagens puls ✓</button>
               </div>
             </div>
           </form>
@@ -539,17 +539,17 @@ export function mountHealthView(host, appStore, { toast, icon, esc, celebrate, g
       const fullUrl = fresh ? `${webhookOrigin()}/api/health/ingest?token=${fresh}` : '';
 
       return `<div class="hl-modal-bg" data-hl-modal-bg>
-        <div class="hl-modal" role="dialog" aria-modal="true" aria-label="Connect Android Health Connect and Goals">
+        <div class="hl-modal" role="dialog" aria-modal="true" aria-label="Koppla Android Health Connect och mål">
           <div class="hl-card-h">
-            <div><h3>Health Sync &amp; Goals</h3><div class="hl-kpi-sub">Connect Android Health Connect, import Google Takeout, or set daily goals</div></div>
-            <button type="button" class="hl-btn sm" data-hl-act="closeModal">Close</button>
+            <div><h3>Hälsosynk &amp; Mål</h3><div class="hl-kpi-sub">Koppla Android Health Connect, importera historik eller ställ in dagsmål</div></div>
+            <button type="button" class="hl-btn sm" data-hl-act="closeModal">Stäng</button>
           </div>
 
           <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;margin-bottom:16px">
             <div class="hl-seg">
-              <button type="button" class="hl-seg-btn ${tab === 'android' ? 'on' : ''}" data-hl-ctab="android">📱 Android Sync</button>
-              <button type="button" class="hl-seg-btn ${tab === 'import' ? 'on' : ''}" data-hl-ctab="import">📄 Import File</button>
-              <button type="button" class="hl-seg-btn ${tab === 'goals' ? 'on' : ''}" data-hl-ctab="goals">🎯 Goals</button>
+              <button type="button" class="hl-seg-btn ${tab === 'android' ? 'on' : ''}" data-hl-ctab="android">📱 Android-synk</button>
+              <button type="button" class="hl-seg-btn ${tab === 'import' ? 'on' : ''}" data-hl-ctab="import">📄 Importera fil</button>
+              <button type="button" class="hl-seg-btn ${tab === 'goals' ? 'on' : ''}" data-hl-ctab="goals">🎯 Dagsmål</button>
             </div>
             <div class="hl-seg">
               <button type="button" class="hl-seg-btn ${person === 'niklas' ? 'on' : ''}" data-hl-cperson="niklas"><span class="hl-dot" style="background:${PEOPLE.niklas.accent}"></span>Hubby</button>
@@ -560,64 +560,64 @@ export function mountHealthView(host, appStore, { toast, icon, esc, celebrate, g
           ${tab === 'android' ? `
             <div style="display:flex;flex-direction:column;gap:12px">
               <div class="hl-kpi-sub">
-                Each person gets a private 256-bit webhook link. Your Android phone pushes Steps, Sleep, Resting HR &amp; Weight from <strong>Health Connect</strong> straight into Familjeskärmen — completely automatic, no Google OAuth review required.
+                Varje person får en privat 256-bitars webhook-länk. Din Android-mobil skickar Steg, Sömn, Vilopuls &amp; Vikt från <strong>Health Connect</strong> (Fitbit, Samsung Health, Pixel Watch, Garmin m.fl.) direkt till Familjeskärmen i bakgrunden.
               </div>
               ${fullUrl ? `
                 <div style="padding:12px 14px;border-radius:14px;background:color-mix(in srgb,#10b981 10%,var(--bg));border:1px solid color-mix(in srgb,#10b981 35%,var(--line))">
-                  <div style="font-size:12px;font-weight:750;color:#059669;margin-bottom:6px">NEW SYNC LINK FOR ${esc(PEOPLE[person].label.toUpperCase())} — COPY IT NOW (ONLY SHOWN ONCE)</div>
+                  <div style="font-size:12px;font-weight:750;color:#059669;margin-bottom:6px">NY SYNKLÄNK FÖR ${esc(PEOPLE[person].label.toUpperCase())} — KOPIERA NU (VISAS ENDAST EN GÅNG)</div>
                   <div class="hl-codebox">${esc(fullUrl)}</div>
                   <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px">
-                    <button type="button" class="hl-btn sm hl-pri" data-hl-copy="${esc(fullUrl)}">Copy webhook URL</button>
-                    <button type="button" class="hl-btn sm" data-hl-test-webhook="${person}" ${ui.testing ? 'disabled' : ''}>${ui.testing ? 'Testing…' : 'Send test ping'}</button>
+                    <button type="button" class="hl-btn sm hl-pri" data-hl-copy="${esc(fullUrl)}">Kopiera webhook-URL</button>
+                    <button type="button" class="hl-btn sm" data-hl-test-webhook="${person}" ${ui.testing ? 'disabled' : ''}>${ui.testing ? 'Testar…' : 'Skicka testanrop'}</button>
                   </div>
                 </div>
               ` : `
                 <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:12px 14px;border-radius:14px;background:var(--bg);border:1px solid var(--line)">
                   <div>
-                    <strong>${prof?.token_hint ? `Active sync link (ends in …${esc(prof.token_hint)})` : `No phone linked yet for ${esc(PEOPLE[person].label)}`}</strong>
-                    <div class="hl-kpi-sub">${prof?.last_sync_at ? `Last synced ${relTimeAgo(prof.last_sync_at)} (${esc(prof.last_sync_source || 'health_connect')})` : 'Generate a private webhook link to connect your Android phone'}</div>
+                    <strong>${prof?.token_hint ? `Aktiv synklänk (slutar på …${esc(prof.token_hint)})` : `Ingen mobil kopplad än för ${esc(PEOPLE[person].label)}`}</strong>
+                    <div class="hl-kpi-sub">${prof?.last_sync_at ? `Senast synkad ${relTimeAgo(prof.last_sync_at)} (${esc(prof.last_sync_source || 'health_connect')})` : 'Skapa en privat webhook-länk för att koppla din Android-mobil'}</div>
                   </div>
                   <div style="display:flex;gap:8px">
-                    <button type="button" class="hl-btn sm hl-pri" data-hl-rotate="${person}">${prof?.token_hint ? 'Rotate link' : 'Generate sync link'}</button>
-                    ${prof?.token_hint ? `<button type="button" class="hl-btn sm hl-dng" data-hl-revoke="${person}">Revoke</button>` : ''}
+                    <button type="button" class="hl-btn sm hl-pri" data-hl-rotate="${person}">${prof?.token_hint ? 'Byt länk' : 'Skapa synklänk'}</button>
+                    ${prof?.token_hint ? `<button type="button" class="hl-btn sm hl-dng" data-hl-revoke="${person}">Spärra</button>` : ''}
                   </div>
                 </div>
               `}
 
               <div style="padding:14px 16px;border-radius:14px;background:var(--bg);border:1px solid var(--line)">
-                <strong style="font-size:13.5px">4-step Android Health Connect setup</strong>
+                <strong style="font-size:13.5px">Koppla Android Health Connect på 4 steg</strong>
                 <ol class="hl-steps-guide">
-                  <li>Open <strong>Settings → Health Connect</strong> on your Android phone and enable sync from <strong>Google Fit</strong>, <strong>Samsung Health</strong>, <strong>Pixel Watch</strong>, or <strong>Fitbit / Garmin</strong>.</li>
-                  <li>Install <strong>HC Webhook</strong> (or <strong>Tasker / MacroDroid</strong>) on your phone and grant read permission for <em>Steps, Sleep, Heart Rate, and Weight</em>.</li>
-                  <li>Paste your personal webhook URL above (Method: <code>POST</code>, JSON) and set background sync to every 1–3 hours.</li>
-                  <li>Tap <strong>Test Webhook</strong> — Familjeskärmen updates in real time!</li>
+                  <li>Öppna <strong>Inställningar → Health Connect</strong> på din mobil och slå på synk från <strong>Fitbit</strong>, <strong>Samsung Health</strong>, <strong>Pixel Watch</strong> eller <strong>Garmin</strong>.</li>
+                  <li>Installera <strong>HC Webhook</strong> (eller <strong>Tasker / MacroDroid</strong>) och ge läsbehörighet för <em>Steg, Sömn, Puls och Vikt</em>.</li>
+                  <li>Klistra in din personliga webhook-URL ovan (Metod: <code>POST</code>, JSON) med synk var 1–3:e timme.</li>
+                  <li>Tryck på <strong>Test Webhook</strong> — Familjeskärmen uppdateras direkt!</li>
                 </ol>
               </div>
             </div>
           ` : tab === 'import' ? `
             <form data-hl-form="importFile" style="display:flex;flex-direction:column;gap:12px">
               <div class="hl-kpi-sub">
-                Import historical data for <strong>${esc(PEOPLE[person].label)}</strong> from <strong>Google Fit Takeout</strong> (<code>Daily activity metrics.csv</code>), Samsung Health CSV, or a Health Connect JSON export. Existing days merge cleanly without losing other fields.
+                Importera historik för <strong>${esc(PEOPLE[person].label)}</strong> från <strong>Google Fit Takeout</strong> (<code>Daily activity metrics.csv</code>), Samsung Health CSV eller Health Connect JSON. Befintliga dagar slås ihop snyggt.
               </div>
-              <div class="hl-fld"><label>Choose CSV or JSON file</label>
+              <div class="hl-fld"><label>Välj CSV- eller JSON-fil</label>
                 <input class="hl-in" type="file" name="file" accept=".csv,.json,text/csv,application/json" style="padding-top:7px" required>
               </div>
               <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px">
-                <button type="submit" class="hl-btn hl-pri">Import into ${esc(PEOPLE[person].label)}’s history</button>
+                <button type="submit" class="hl-btn hl-pri">Importera till ${esc(PEOPLE[person].label)}s historik</button>
               </div>
             </form>
           ` : `
             <form data-hl-form="saveGoals" style="display:flex;flex-direction:column;gap:12px">
               <div class="hl-form-grid">
-                <div class="hl-fld"><label>👟 Daily steps goal</label><input class="hl-in" type="number" name="steps_goal" min="500" max="100000" step="100" value="${prof?.steps_goal ?? 8000}" required></div>
-                <div class="hl-fld"><label>⚖️ Target weight in kg (optional)</label><input class="hl-in" type="number" name="weight_goal_kg" min="30" max="250" step="0.1" placeholder="Optional" value="${prof?.weight_goal_kg ?? ''}"></div>
+                <div class="hl-fld"><label>👟 Dagligt stegmål</label><input class="hl-in" type="number" name="steps_goal" min="500" max="100000" step="100" value="${prof?.steps_goal ?? 8000}" required></div>
+                <div class="hl-fld"><label>⚖️ Målvikt i kg (valfritt)</label><input class="hl-in" type="number" name="weight_goal_kg" min="30" max="250" step="0.1" placeholder="Valfritt" value="${prof?.weight_goal_kg ?? ''}"></div>
               </div>
               <div class="hl-form-grid">
-                <div class="hl-fld"><label>🌙 Sleep goal — hours</label><input class="hl-in" type="number" name="sleep_h" min="3" max="12" value="${Math.floor((prof?.sleep_goal_min ?? 450) / 60)}" required></div>
-                <div class="hl-fld"><label>🌙 Sleep goal — minutes</label><input class="hl-in" type="number" name="sleep_m" min="0" max="59" value="${(prof?.sleep_goal_min ?? 450) % 60}" required></div>
+                <div class="hl-fld"><label>🌙 Sömnmål — timmar</label><input class="hl-in" type="number" name="sleep_h" min="3" max="12" value="${Math.floor((prof?.sleep_goal_min ?? 450) / 60)}" required></div>
+                <div class="hl-fld"><label>🌙 Sömnmål — minuter</label><input class="hl-in" type="number" name="sleep_m" min="0" max="59" value="${(prof?.sleep_goal_min ?? 450) % 60}" required></div>
               </div>
               <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:6px">
-                <button type="submit" class="hl-btn hl-pri">Save ${esc(PEOPLE[person].label)}’s goals ✓</button>
+                <button type="submit" class="hl-btn hl-pri">Spara mål för ${esc(PEOPLE[person].label)} ✓</button>
               </div>
             </form>
           `}
@@ -636,17 +636,17 @@ export function mountHealthView(host, appStore, { toast, icon, esc, celebrate, g
     host.innerHTML = `<div class="hl-shell">
       <div class="hl-top-wrap">
         <header class="hl-top">
-          <div class="hl-seg" role="tablist" aria-label="Household member">
+          <div class="hl-seg" role="tablist" aria-label="Hushållsmedlem">
             <button type="button" class="hl-seg-btn ${ui.who === 'niklas' ? 'on' : ''}" data-hl-who="niklas"><span class="hl-dot" style="background:${PEOPLE.niklas.accent}"></span>Hubby</button>
             <button type="button" class="hl-seg-btn ${ui.who === 'sambo' ? 'on' : ''}" data-hl-who="sambo"><span class="hl-dot" style="background:${PEOPLE.sambo.accent}"></span>Wifey</button>
-            <button type="button" class="hl-seg-btn ${ui.who === 'together' ? 'on' : ''}" data-hl-who="together">Together</button>
+            <button type="button" class="hl-seg-btn ${ui.who === 'together' ? 'on' : ''}" data-hl-who="together">Tillsammans</button>
           </div>
           <div class="hl-actions">
-            <div class="hl-seg" role="group" aria-label="Time range">
+            <div class="hl-seg" role="group" aria-label="Tidsperiod">
               ${[7, 14, 30, 90].map(d => `<button type="button" class="hl-seg-btn ${ui.range === d ? 'on' : ''}" data-hl-range="${d}">${d}d</button>`).join('')}
             </div>
-            <button type="button" class="hl-btn sm" data-hl-open-connect="${activePerson}">📱 Connect Android</button>
-            <button type="button" class="hl-btn sm hl-pri" data-hl-log="${activePerson}:${stockholmToday()}">+ Log today</button>
+            <button type="button" class="hl-btn sm" data-hl-open-connect="${activePerson}">📱 Koppla Android</button>
+            <button type="button" class="hl-btn sm hl-pri" data-hl-log="${activePerson}:${stockholmToday()}">+ Logga idag</button>
           </div>
         </header>
       </div>
@@ -709,7 +709,7 @@ export function mountHealthView(host, appStore, { toast, icon, esc, celebrate, g
       const [id, day, val] = expCheck.dataset.hlExpCheck.split(':');
       await hstore.checkInExperiment(id, day, val === 'yes');
       if (val === 'yes') celebrate?.(expCheck);
-      toast(val === 'yes' ? 'Logged Yes for today 🧪' : 'Logged No — comparing both helps!');
+      toast(val === 'yes' ? 'Loggade Ja för idag 🧪' : 'Loggade Nej — båda behövs för jämförelse!');
       return paint();
     }
 
@@ -724,15 +724,15 @@ export function mountHealthView(host, appStore, { toast, icon, esc, celebrate, g
     const expDone = e.target.closest('[data-hl-exp-done]');
     if (expDone) {
       await hstore.setExperimentStatus(expDone.dataset.hlExpDone, 'completed');
-      toast('Experiment completed & saved! 🧪');
+      toast('Experiment slutfört & sparat! 🧪');
       return paint();
     }
 
     const expDel = e.target.closest('[data-hl-exp-del]');
     if (expDel) {
-      if (!confirm('Remove this 2-week experiment?')) return;
+      if (!confirm('Ta bort detta 2-veckorsexperiment?')) return;
       await hstore.deleteExperiment(expDel.dataset.hlExpDel);
-      toast('Experiment removed');
+      toast('Experiment borttaget');
       return paint();
     }
 
@@ -751,10 +751,10 @@ export function mountHealthView(host, appStore, { toast, icon, esc, celebrate, g
       try {
         if (onPlanMeal) await onPlanMeal(day, meal);
         celebrate?.(pickDay);
-        toast(`Added "${meal.title}" to Matsedel (${fmtShortDay(day)}) ✓`);
+        toast(`Lade till ”${meal.title}” på Matsedel (${fmtShortDay(day)}) ✓`);
         ui.modal = meal.ingredients?.length ? { kind: 'askShop', meal, day } : null;
         paint();
-      } catch (err) { toast(err?.message || 'Could not update Matsedel', true); }
+      } catch (err) { toast(err?.message || 'Kunde inte uppdatera Matsedel', true); }
       return;
     }
 
@@ -762,7 +762,7 @@ export function mountHealthView(host, appStore, { toast, icon, esc, celebrate, g
       const meal = ui.modal.meal;
       if (meal?.ingredients?.length && onAddShoppingItems) {
         const added = await onAddShoppingItems(meal.ingredients, `Hälsa · ${meal.title}`);
-        toast(added ? `Added ${added} ingredient${added === 1 ? '' : 's'} to Inköp ✓` : 'All ingredients are already on Inköp');
+        toast(added ? `${added} ${added === 1 ? 'vara' : 'varor'} lades i Inköp ✓` : 'Alla ingredienser finns redan i Inköp');
       }
       ui.modal = null;
       return paint();
@@ -775,7 +775,7 @@ export function mountHealthView(host, appStore, { toast, icon, esc, celebrate, g
       if (meal?.ingredients?.length && onAddShoppingItems) {
         const added = await onAddShoppingItems(meal.ingredients, `Hälsa · ${meal.title}`);
         celebrate?.(shopMeal);
-        toast(added ? `Added ${added} ingredient${added === 1 ? '' : 's'} to Inköp ✓` : 'All ingredients are already on Inköp');
+        toast(added ? `${added} ${added === 1 ? 'vara' : 'varor'} lades i Inköp ✓` : 'Alla ingredienser finns redan i Inköp');
       }
       return;
     }
@@ -786,7 +786,7 @@ export function mountHealthView(host, appStore, { toast, icon, esc, celebrate, g
       const token = await appStore.getAccessToken?.();
       if (!token) {
         ui.aiUnconfigured = true;
-        toast('Live Gemini AI needs a signed-in session + GEMINI_API_KEY on the Worker');
+        toast('Live Gemini AI kräver inloggad session + GEMINI_API_KEY på Workern');
         return paint();
       }
       ui.aiBusy = true; ui.aiUnconfigured = false; paint();
@@ -815,16 +815,16 @@ export function mountHealthView(host, appStore, { toast, icon, esc, celebrate, g
         const j = await res.json().catch(() => ({}));
         if (j.status === 'unconfigured') {
           ui.aiUnconfigured = true;
-          toast('Using built-in smart suggestions (add GEMINI_API_KEY to enable live AI)');
+          toast('Använder inbyggda smarta förslag (lägg till GEMINI_API_KEY för live AI)');
         } else if (res.ok && j.status === 'ok') {
           ui.aiCoach[p] = { coachNote: j.coachNote, meals: j.meals };
           celebrate?.(aiBtn);
-          toast('Fresh AI dinner ideas ready! ✨');
+          toast('Nya AI-middagsförslag klara! ✨');
         } else {
-          toast(j.error || 'Could not reach AI coach right now', true);
+          toast(j.error || 'Kunde inte nå AI-coachen just nu', true);
         }
       } catch {
-        toast('AI coach unavailable offline — using built-in smart suggestions');
+        toast('AI-coachen är ej nåbar offline — visar inbyggda förslag');
       } finally {
         ui.aiBusy = false; paint();
       }
@@ -842,29 +842,29 @@ export function mountHealthView(host, appStore, { toast, icon, esc, celebrate, g
       const p = rot.dataset.hlRotate;
       try {
         ui.freshTokens[p] = await hstore.rotateWebhookToken(p);
-        toast(`Generated new Android sync link for ${PEOPLE[p].label} ✓`);
+        toast(`Skapade ny synklänk för ${PEOPLE[p].label} ✓`);
         paint();
-      } catch (err) { toast(err?.message || 'Could not generate sync link', true); }
+      } catch (err) { toast(err?.message || 'Kunde inte skapa synklänk', true); }
       return;
     }
 
     const rev = e.target.closest('[data-hl-revoke]');
     if (rev) {
       const p = rev.dataset.hlRevoke;
-      if (!confirm(`Revoke ${PEOPLE[p].label}’s Android sync link? Their phone will stop syncing until you paste a new link.`)) return;
+      if (!confirm(`Spärra ${PEOPLE[p].label}s Android-synklänk? Mobilen slutar synka tills en ny länk klistras in.`)) return;
       try {
         await hstore.revokeWebhookToken(p);
         delete ui.freshTokens[p];
-        toast('Sync link revoked');
+        toast('Synklänken spärrades');
         paint();
-      } catch (err) { toast(err?.message || 'Could not revoke link', true); }
+      } catch (err) { toast(err?.message || 'Kunde inte spärra länken', true); }
       return;
     }
 
     const cpy = e.target.closest('[data-hl-copy]');
     if (cpy) {
-      try { await navigator.clipboard.writeText(cpy.dataset.hlCopy); toast('Webhook URL copied ✓'); }
-      catch { toast('Select and copy the URL from the box'); }
+      try { await navigator.clipboard.writeText(cpy.dataset.hlCopy); toast('Webhook-URL kopierad ✓'); }
+      catch { toast('Markera och kopiera länken ur rutan'); }
       return;
     }
 
@@ -884,9 +884,9 @@ export function mountHealthView(host, appStore, { toast, icon, esc, celebrate, g
         if (!res.ok) throw new Error(j.error || `HTTP ${res.status}`);
         await hstore.load(true);
         celebrate?.(testBtn);
-        toast(`Webhook verified for ${PEOPLE[p].label}! ✓`);
+        toast(`Webhook verifierad för ${PEOPLE[p].label}! ✓`);
       } catch (err) {
-        toast(`Test ping failed: ${err?.message || 'network error'}`, true);
+        toast(`Testanrop misslyckades: ${err?.message || 'nätverksfel'}`, true);
       } finally {
         ui.testing = false; paint();
       }
@@ -896,10 +896,10 @@ export function mountHealthView(host, appStore, { toast, icon, esc, celebrate, g
     const delDay = e.target.closest('[data-hl-del-day]');
     if (delDay) {
       const [p, d] = delDay.dataset.hlDelDay.split(':');
-      if (!confirm(`Delete ${PEOPLE[p].label}’s health entry for ${d}?`)) return;
+      if (!confirm(`Ta bort ${PEOPLE[p].label}s hälsorad för ${d}?`)) return;
       await hstore.deleteDay(p, d);
       ui.modal = null;
-      toast('Entry removed');
+      toast('Dagen togs bort');
       return paint();
     }
 
@@ -926,9 +926,9 @@ export function mountHealthView(host, appStore, { toast, icon, esc, celebrate, g
         });
         celebrate?.(form.querySelector('button[type="submit"]'));
         ui.modal = null;
-        toast('Started your 2-week habit experiment! 🧪');
+        toast('Startade ditt 2-veckorsexperiment! 🧪');
         paint();
-      } catch (err) { toast(err?.message || 'Could not start experiment', true); }
+      } catch (err) { toast(err?.message || 'Kunde inte starta experiment', true); }
       return;
     }
 
@@ -951,9 +951,9 @@ export function mountHealthView(host, appStore, { toast, icon, esc, celebrate, g
         celebrate?.(form.querySelector('button[type="submit"]'));
         ui.modal = null;
         if (ui.who !== 'together') ui.who = person;
-        toast(`Saved ${PEOPLE[person].label}’s pulse ✓`);
+        toast(`Sparade ${PEOPLE[person].label}s dagspuls ✓`);
         paint();
-      } catch (err) { toast(err?.message || 'Could not save', true); }
+      } catch (err) { toast(err?.message || 'Kunde inte spara', true); }
       return;
     }
 
@@ -966,10 +966,10 @@ export function mountHealthView(host, appStore, { toast, icon, esc, celebrate, g
           sleep_goal_min: sleepMin,
           weight_goal_kg: fd.get('weight_goal_kg'),
         });
-        toast(`${PEOPLE[person].label}’s daily goals updated ✓`);
+        toast(`Dagsmål uppdaterade för ${PEOPLE[person].label} ✓`);
         ui.modal = null;
         paint();
-      } catch (err) { toast(err?.message || 'Could not save goals', true); }
+      } catch (err) { toast(err?.message || 'Kunde inte spara mål', true); }
       return;
     }
 
@@ -985,14 +985,14 @@ export function mountHealthView(host, appStore, { toast, icon, esc, celebrate, g
         } else {
           rows = parseHealthCsv(text);
         }
-        if (!rows.length) return toast('No recognizable date + health metrics found in that file', true);
+        if (!rows.length) return toast('Hittade inga giltiga datum eller hälsovärden i filen', true);
         const n = await hstore.importRows(person, rows, 'import');
         celebrate?.(form.querySelector('button[type="submit"]'));
         ui.modal = null;
         if (ui.who !== 'together') ui.who = person;
-        toast(`Imported ${n} day${n === 1 ? '' : 's'} for ${PEOPLE[person].label} ✓`);
+        toast(`Importerade ${n} ${n === 1 ? 'dag' : 'dagar'} för ${PEOPLE[person].label} ✓`);
         paint();
-      } catch (err) { toast(`Import failed: ${err?.message || 'invalid file'}`, true); }
+      } catch (err) { toast(`Importen misslyckades: ${err?.message || 'ogiltig fil'}`, true); }
     }
   });
 

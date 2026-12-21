@@ -50,7 +50,7 @@ export function fmtSleep(min) {
 
 export function fmtSteps(n) {
   if (n == null || !Number.isFinite(Number(n))) return '—';
-  return Math.round(Number(n)).toLocaleString('en-US');
+  return Math.round(Number(n)).toLocaleString('sv-SE');
 }
 
 export function fmtWeight(kg) {
@@ -60,13 +60,13 @@ export function fmtWeight(kg) {
 
 export function fmtShortDay(iso) {
   try {
-    return new Date(iso + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+    return new Date(iso + 'T12:00:00Z').toLocaleDateString('sv-SE', { weekday: 'short', day: 'numeric', month: 'short' }).replace(/\./g, '');
   } catch { return iso; }
 }
 
 export function fmtTinyDay(iso) {
   try {
-    return new Date(iso + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+    return new Date(iso + 'T12:00:00Z').toLocaleDateString('sv-SE', { day: 'numeric', month: 'short' }).replace(/\./g, '');
   } catch { return iso.slice(5); }
 }
 
@@ -75,11 +75,11 @@ export function relTimeAgo(isoTs) {
   const diff = Math.max(0, Date.now() - Date.parse(isoTs));
   if (!Number.isFinite(diff)) return '';
   const m = Math.floor(diff / 60000);
-  if (m < 1) return 'just now';
-  if (m < 60) return `${m}m ago`;
+  if (m < 1) return 'nyss';
+  if (m < 60) return `${m} min sedan`;
   const h = Math.floor(m / 60);
-  if (h < 24) return `${h}h ago`;
-  return `${Math.floor(h / 24)}d ago`;
+  if (h < 24) return `${h} tim sedan`;
+  return `${Math.floor(h / 24)} d sedan`;
 }
 
 // ---------- Crypto helpers for per-person webhook token

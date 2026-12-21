@@ -23,6 +23,7 @@ export default { async fetch(req, env, ctx) {
   if(u.pathname==='/api/health/coach') return healthCoach(req,env);
   if(u.pathname==='/api/kitchen/import') return kitchenImport(req,env);
   if(u.pathname==='/api/kitchen/ai') return kitchenAi(req,env);
+  if(u.pathname==='/api/home/briefing') return homeBriefing(req,env);
   if(u.pathname.startsWith('/api/rose-and-root/')) return roseAndRoot(req,u);
   if(req.method!=='GET'&&req.method!=='HEAD') return new Response('Method not allowed',{status:405,headers:{Allow:'GET, HEAD',...SEC}});
   let p=u.pathname;

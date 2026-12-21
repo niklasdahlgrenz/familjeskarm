@@ -145,9 +145,10 @@ html[data-theme="dark"] .rr-host {
 .rr-brand i { color: var(--rr-green-soft); font-weight: 400; }
 .rr-brand-ico { font-size: 30px; line-height: 1; color: var(--rr-green); transform: rotate(-22deg); display: inline-block; }
 
-.rr-tabs { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+.rr-tabs { display: flex; flex-wrap: nowrap; gap: 4px; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; max-width: 100%; min-width: 0; }
 .rr-tabs::-webkit-scrollbar { display: none; }
 .rr-tab {
+  flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -178,6 +179,11 @@ html[data-theme="dark"] .rr-host {
 .rr-badge.due { background: var(--rr-honey); color: var(--rr-honey-ink); }
 
 .rr-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+@media (max-width: 680px) {
+  .rr-top { padding: 10px 12px; gap: 8px 10px; }
+  .rr-tabs { order: 3; width: 100%; justify-content: space-between; }
+  .rr-tab { flex: 1 1 0; justify-content: center; padding: 0 10px; font-size: 13px; }
+}
 
 /* ===== Pill Buttons (strictly prefixed; never colliding with style.css .primary / .danger) ===== */
 .rr-btn {

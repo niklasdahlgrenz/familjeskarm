@@ -273,3 +273,71 @@ export function scaleIngredient(line, factor = 1) {
   }
   return s;
 }
+
+// ========== 5. Live Cooking Step Timer Extractor (Matlagningsläge) ==========
+const STEP_TIMER_RX = /\b(\d+(?:[.,]\d+)?)(?:\s*[–-]\s*(\d+(?:[.,]\d+)?))?\s*(timmar|timme|tim|hours?|hrs?|hr|minuter|minut|min|mins|sekunder|sekund|sek|seconds?|secs?)\b/gi;
+
+export function extractStepTimers(stepText) {
+  const s = String(stepText || '');
+  const out = [];
+  const seen = new Set();
+  for (const m of s.matchAll(STEP_TIMER_RX)) {
+    const rawA = Number(m[1].replace(',', '.'));
+    const rawB = m[2] ? Number(m[2].replace(',', '.')) : null;
+    const val = rawB != null && Number.isFinite(rawB) ? rawB : rawA;
+    if (!Number.isFinite(val) || val <= 0) continue;
+    const unitRaw = m[3].toLowerCase();
+    const isHour = /^(tim|hour|hr)/.test(unitRaw);
+    const isSec = /^(sek|sec)/.test(unitRaw);
+    const seconds = Math.round(isHour ? val * 3600 : isSec ? val : val * 60);
+    if (seconds < 10 || seconds > 12 * 3600 || seen.has(seconds)) continue;
+    seen.add(seconds);
+    const shortUnit = isHour ? 'tim' : isSec ? 'sek' : 'min';
+    const label = m[2] ? `${m[1]}–${m[2]} ${shortUnit}` : `${m[1]} ${shortUnit}`;
+    out.push({ label, seconds });
+  }
+  return out;
+}
+
+// ========== 6. Smart Quick-Staples Memory ("Vanliga varor" i Inköp) ==========
+export const DEFAULT_QUICK_STAPLES = [
+  'Mjölk', 'Ägg', 'Smör', 'Bröd', 'Bananer', 'Kaffe', 'Havregryn', 'Yoghurt', 'Ost', 'Tomater', 'Gurka', 'Lök',
+];
+
+export function suggestQuickStaples(allShoppingItems = [], maxCount = 8) {
+  const openKeys = new Set();
+  const counts = new Map();
+  const displayByKey = new Map();
+
+  for (const item of allShoppingItems || []) {
+    const title = String(item?.title || '').trim();
+    if (!title || isPantryStaple(title)) continue;
+    const key = normalizeIngredientKey(title);
+    if (!key) continue;
+    if (!item.done) {
+      openKeys.add(key);
+    } else {
+      counts.set(key, (counts.get(key) || 0) + 1);
+      if (!displayByKey.has(key) || title.length < displayByKey.get(key).length) {
+        displayByKey.set(key, title.replace(/\s*\(\d+\s*rätter\)\s*$/i, '').trim());
+      }
+    }
+  }
+
+  const learned = [...counts.entries()]
+    .filter(([k]) => !openKeys.has(k))
+    .sort((a, b) => b[1] - a[1])
+    .map(([k]) => displayByKey.get(k))
+    .filter(Boolean);
+
+  const out = [];
+  const used = new Set();
+  for (const cand of [...learned, ...DEFAULT_QUICK_STAPLES]) {
+    const key = normalizeIngredientKey(cand);
+    if (!key || openKeys.has(key) || used.has(key)) continue;
+    used.add(key);
+    out.push(cand);
+    if (out.length >= maxCount) break;
+  }
+  return out;
+}

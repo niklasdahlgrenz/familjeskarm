@@ -7,7 +7,21 @@ import {
 const CACHE_KEY = 'familjeskarm:health:v1';
 
 function readCache() {
-  try { return JSON.parse(localStorage.getItem(CACHE_KEY) || 'null'); } catch { return null; }
+  try {
+    const c = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null');
+    if (c && Array.isArray(c.experiments)) {
+      for (const e of c.experiments) {
+        if (e.id === 'demo-exp-1' && e.title === 'No caffeine after 14:00') {
+          e.title = 'Inget koffein efter kl 14:00';
+          e.hypothesis = 'Bättre sömnlängd och lägre vilopuls under natten';
+        }
+      }
+    }
+    if (c && Array.isArray(c.daily)) {
+      for (const d of c.daily) if (d.note === 'Morning walk') d.note = 'Morgonpromenad';
+    }
+    return c;
+  } catch { return null; }
 }
 function writeCache(state) {
   try { localStorage.setItem(CACHE_KEY, JSON.stringify(state)); } catch {}
@@ -46,7 +60,7 @@ function demoSeed() {
 
   for (let i = 0; i < 14; i++) {
     const day = addDaysIso(t, -(13 - i));
-    s.daily.push({ person: 'niklas', day, steps: nSteps[i], sleep_min: nSleep[i], resting_hr: nHr[i], weight_kg: nWeight[i], note: i === 13 ? 'Morning walk' : '', source: 'health_connect' });
+    s.daily.push({ person: 'niklas', day, steps: nSteps[i], sleep_min: nSleep[i], resting_hr: nHr[i], weight_kg: nWeight[i], note: i === 13 ? 'Morgonpromenad' : '', source: 'health_connect' });
     s.daily.push({ person: 'sambo', day, steps: sSteps[i], sleep_min: sSleep[i], resting_hr: sHr[i], weight_kg: sWeight[i], note: '', source: 'health_connect' });
   }
   const expStart = addDaysIso(t, -6);
@@ -55,8 +69,8 @@ function demoSeed() {
   s.experiments.push({
     id: 'demo-exp-1',
     person: 'niklas',
-    title: 'No caffeine after 14:00',
-    hypothesis: 'Better sleep duration & lower resting HR overnight',
+    title: 'Inget koffein efter kl 14:00',
+    hypothesis: 'Bättre sömnlängd och lägre vilopuls under natten',
     start_date: expStart,
     duration_days: 14,
     checkins: expChecks,
